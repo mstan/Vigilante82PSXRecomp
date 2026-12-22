@@ -93,7 +93,7 @@ Dreamland can stall during loading or shortly after play begins.
 
 ## More information
 
-High Frame Rate is an optional experimental mod. Optional imports have limited
+Optional imports have limited
 playtest coverage; the complete roster, arenas and campaigns have not all been
 qualified. See the validation notes below for scope. Save states belong to the
 build that created them; keep native memory-card saves for persistent progress.

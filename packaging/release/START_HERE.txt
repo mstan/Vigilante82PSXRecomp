@@ -21,7 +21,7 @@ Choose 16:9 or 21:9 in Mods > Widescreen > View before starting, then open
 Netplay to host/join a room or use LAN / Direct IP. Choose 2 Player in-game.
 Each player gets an independent full-screen gameplay view.
 
-High Frame Rate remains experimental. Input Recording starts on and Input
+Input Recording starts on and Input
 Display starts off. You can change either under Mods > Playtest Diagnostics.
 Recordings under saves/diagnostics contain starting memory-card data. Share
 them deliberately.
