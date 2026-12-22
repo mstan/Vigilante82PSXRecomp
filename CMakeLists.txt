@@ -23,7 +23,7 @@ if(PSX_PUBLIC_RELEASE OR PSX_RELEASE_CHANNEL STREQUAL "playtest")
     list(APPEND V82_EXCLUDED_BUILTINS psx.enhancement.hd-textures)
 endif()
 # PGXP: the one runtime is the PGXP hook flavour (-DPSX_PGXP=1, overlay
-# flavour 2), so the default-on psx.enhancement.pgxp package reaches dataflow
+# flavour 2), so the default-on [video] PGXP settings reach dataflow
 # coverage. The generated C already carries the PGXP_*() hook sites.
 psxrecomp_add_runtime_target(psx-runtime
     PGXP
