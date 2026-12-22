@@ -78,7 +78,8 @@ if(BUILD_TESTING)
     target_include_directories(v82-media-receipt-test PRIVATE
         "${PSXRECOMP_ROOT}/runtime/include" "${PSXRECOMP_ROOT}/recompiler/include"
         "${PSXRECOMP_ROOT}/recompiler/lib/toml11")
-    target_link_libraries(v82-media-receipt-test PRIVATE chdr-static)
+    target_link_libraries(v82-media-receipt-test PRIVATE chdr-static
+        recomp-image-core::core recomp-mod-core::hash)
     add_test(NAME v82-media-receipt COMMAND v82-media-receipt-test)
     # Host-only diagnostics tests (no disc, BIOS or window).
     find_package(Threads REQUIRED)
