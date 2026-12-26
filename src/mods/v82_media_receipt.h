@@ -3,6 +3,7 @@
 // resolve() still loads the returned files and verifies their manifest SHA.
 #include "host_file_identity.h"
 #include "host_path.h"
+#include "psx_path_utf8.h"
 #include "cue_sheet.h"
 #include "disc_path.h"
 #include "psx_sha256.h"
@@ -29,7 +30,7 @@ using Stamps = std::map<std::string, std::string>;
 using Paths = std::map<std::string, fs::path>;
 
 inline std::string path_text(const fs::path& p) {
-    return PSXRecompV4::host_absolute(p).u8string();
+    return psx_path::utf8(PSXRecompV4::host_absolute(p));
 }
 inline std::string quote(const std::string& text) {
     std::ostringstream out; out << '"';

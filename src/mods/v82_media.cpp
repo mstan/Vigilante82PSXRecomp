@@ -230,11 +230,11 @@ bool prepare_with_worker(const ModPrepareContext& context,Paths& outputs,std::st
         auto response=request;response.replace_extension("result.toml");
         struct Cleanup {fs::path a,b;~Cleanup(){std::error_code ec;fs::remove(a,ec);fs::remove(b,ec);}} cleanup{request,response};
         std::ofstream out(request,std::ios::binary);
-        out << "feature = " << quoted(context.feature_id) << "\ncache = " << quoted(context.cache_root.u8string())
-            << "\ndisc = " << quoted(discs.at("disc").u8string())
-            << "\nencoder = " << quoted(encoder.u8string()) << "\n[inputs]\n";
+        out << "feature = " << quoted(context.feature_id) << "\ncache = " << quoted(psx_path::utf8(context.cache_root))
+            << "\ndisc = " << quoted(psx_path::utf8(discs.at("disc")))
+            << "\nencoder = " << quoted(psx_path::utf8(encoder)) << "\n[inputs]\n";
         for(const auto& [id,path]:context.inputs)
-            out << quoted(id) << " = " << quoted((id=="original"?discs.at(id):path).u8string()) << '\n';
+            out << quoted(id) << " = " << quoted(psx_path::utf8(id=="original"?discs.at(id):path)) << '\n';
         for(const auto& resource:context.package.resources)if(resource.feature_id==context.feature_id && !resource.input_only)
             out << "[outputs." << quoted(resource.id) << "]\nsize = " << resource.size
                 << "\nsha256 = " << quoted(resource.sha256) << '\n';
