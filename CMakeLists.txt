@@ -60,8 +60,26 @@ if(GIT_FOUND AND V82_SOURCE_REV STREQUAL "nogit")
 endif()
 set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/src/mods/v82_diagnostics.cpp" APPEND PROPERTY
     COMPILE_DEFINITIONS "V82_DIAGNOSTIC_BUILD_ID=\"${V82_RELEASE_VERSION}+${V82_SOURCE_REV}\"")
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/v82_build_manifest.cmake")
+v82_register_build_manifest()
 if(BUILD_TESTING)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    # Netplay is qualified for the release compiler only; the catalog refuses
+    # any other build, so these two tests exist where the release is built.
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND
+       WIN32 AND CMAKE_CXX_COMPILER_VERSION VERSION_EQUAL "15.2.0")
+        add_executable(v82-host-profile-test tests/test_host_profile.cpp
+            src/mods/v82_host_profile.cpp "${PSXRECOMP_ROOT}/runtime/src/psx_sha256.c"
+            "${PSXRECOMP_ROOT}/runtime/src/netplay_host_profile.c")
+        target_include_directories(v82-host-profile-test PRIVATE "${PSXRECOMP_ROOT}/runtime/include")
+        target_compile_definitions(v82-host-profile-test PRIVATE PSX_NO_DEBUG_TOOLS=1 PSX_PGXP=1
+            "PSX_EXECUTION_PROFILE_CONFIG=\"${CMAKE_CURRENT_BINARY_DIR}/psx_execution/psx-runtime/profile.h\"")
+        target_compile_options(v82-host-profile-test PRIVATE -UNDEBUG)
+        add_test(NAME v82-host-profile COMMAND v82-host-profile-test)
+        add_test(NAME v82-netplay-build COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_release_config.py" --build-dir "${CMAKE_CURRENT_BINARY_DIR}")
+    endif()
+    add_test(NAME v82-release-check COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_release_check.py")
     foreach(enhancement widescreen music unsplit)
         add_executable(v82-${enhancement}-test tests/test_${enhancement}.cpp)
         target_include_directories(v82-${enhancement}-test PRIVATE "${PSXRECOMP_ROOT}/runtime/include")

@@ -1,9 +1,10 @@
-"""Stage V82's verified media worker and existing notices."""
+"""Check the built program's netplay, then stage the media worker and notices."""
 import argparse
 from pathlib import Path
 import shutil
 import sys
 from build_media_helper import preparer_revision
+from check_release_config import check_netplay_build
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -15,6 +16,7 @@ def main():
     parser.add_argument('--stage', type=Path, required=True)
     args = parser.parse_args()
     framework, build, stage = args.framework, args.build_dir, args.stage
+    check_netplay_build(build)
     worker = build / 'media-tools'
     if not (worker / 'preparer-revision').is_file():
         raise SystemExit('Verified media worker revision is missing')

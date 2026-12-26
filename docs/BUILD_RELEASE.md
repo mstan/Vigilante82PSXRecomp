@@ -49,9 +49,28 @@ the qualified portable, unprofiled runtime build; packaging does not launch a
 training game. See the framework's
 [release documentation](../psxrecomp-v4/docs/RELEASING_A_TITLE.md).
 
-The small V82 post-stage hook adds its verified conversion worker and notices.
+The small V82 post-stage hook first requires the built program to be the one
+netplay was qualified for (see below), then adds its verified conversion worker
+and notices.
 The worker's source/encoder/environment revision must match; game/donor media,
 saves and personal settings must not enter a ZIP.
+
+### Netplay qualification
+
+The framework starts netplay only when the title names the exact build its
+two-peer runs were made on. `src/mods/v82_host_profile.cpp` pins the execution
+identity, the compiler and the OpenBIOS image, and
+`cmake/v82_build_manifest.cmake` stamps the declared build inputs into the
+program. A moved framework or compiler makes the pin stale, and the packager
+then stops with the differing value; so does
+
+```
+python tools/check_release_config.py --build-dir <build>
+```
+
+To move the pin, first run two peers of the new optimized package in delay and
+rollback mode into a **2 PLAYER > VERSUS** match with different inputs, with no
+differing state digest. Then update the pins and raise `V82_HOST_REVISION`.
 
 ### Native overlays
 
