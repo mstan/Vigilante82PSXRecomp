@@ -56,6 +56,8 @@ def main():
                '--workpath', str(build / 'work'), '--specpath', str(build),
                '--paths', str(tools), '--paths', str(tools / 'third_party'),
                '--paths', str(tools / 'third_party/combined'),
+               # Never prompts, so line editing is unused; GNU Readline is GPL-3 on Linux.
+               '--exclude-module', 'readline',
                str(tools / 'prepare_launcher_media.py')]
     subprocess.run(command, check=True, env=freeze_environment())
     if output.exists():  # a library dropped from the bundle must not linger
