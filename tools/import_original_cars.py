@@ -24,6 +24,9 @@ from vigilante8_vehicle_tools import registry, project, conversion, iff, compile
 # deduplicate at runtime; the sparse common SFX archive is stored once and its
 # samples enter SPU memory on demand.
 SPECIAL_SOUND_IDS = (0, 5, 0x14, 0x15, 0x20, 0x2E, 0x2F, 0x30, 0x37, 0x38, 0x39, 0x3E, 0x41)
+# SLUS_005.10 table 8005EC74: which sound of each car's bank is the phrase.
+# Keep in step with OriginalPhrase in src/mods/v82_combined_plugin.cpp.
+V8_PHRASES, ORIGINAL_PHRASES = 0x8005EC74, (1, 2, 2, 3, 3, 2, 1, 2, 2, 2, 1, 1, 1)
 SPECIAL_EFFECTS = {0:{2,0x1B,0x2B},2:{0xD,0x10,0x2D},3:set(),4:{0x2D},
     5:{0,0x1F,0x27},6:{0,0xC,0x13,0x1A},8:{2,0x16},9:{2,0x17},10:{0xF},11:{4,0xC,0x18,0x2E}}
 
@@ -69,6 +72,29 @@ def connect_lightning(vehicles):
     return tuple(vehicles)
 
 
+def connect_engines(vehicles, exe):
+    """Put each car's original engine loop first, where the sequel looks for it.
+
+    A sequel car bank starts with its engine loop and the driver's phrase. The
+    original game keeps the engine loops in the player's cockpit archive and
+    names the phrase in a table, so its car banks hold neither position. The
+    plugin builds the sequel order from this one (build_bank).
+    """
+    phrases=V8_PHRASES-struct.unpack_from("<I",exe,0x18)[0]+0x800
+    if tuple(exe[phrases:phrases+13])!=ORIGINAL_PHRASES:
+        raise ValueError("Original phrase table changed")
+    result=[]
+    for i,vehicle in enumerate(vehicles):
+        engine=upstream.decode_sounds(upstream.V8_COCKPITS,i)
+        if len(engine)!=1 or ORIGINAL_PHRASES[i]>=len(vehicle.sounds):
+            raise ValueError("Original car sound layout changed")
+        # Original 8002D1AC writes the absolute rate 0x300-0x800. Sequel
+        # 8001E30C scales the sample's own rate by 0xC00-0x2000 / 0x1000, so
+        # 0x400 gives the same range, also for the saucer's 0x2E7 record.
+        result.append(replace(vehicle,sounds=(dict(engine[0],pitch=0x400),)+vehicle.sounds))
+    return tuple(result)
+
+
 def selector_records(data: bytes) -> dict[str, bytes]:
     # Ported from reference tools/recompone-v8-2/extract_v8_selector_portraits.ps1.
     if len(data) < 4:
@@ -102,7 +128,7 @@ def prepare(v8_path: Path, v82_path: Path, output: Path) -> dict:
     v82, files82 = verified_volume(v82_path, "v82")
     inputs = output / "inputs"
     for volume, files, prefix, names in (
-        (v8, files8, "PS1 game", ("SLUS_005.10", "COMMON.EXP", "SHELL/VEHICLES.EXP", "SOUNDS/MAIN.SND")),
+        (v8, files8, "PS1 game", ("SLUS_005.10", "COMMON.EXP", "SHELL/VEHICLES.EXP", "SOUNDS/MAIN.SND", "HUD/ARMS.EXP")),
         (v82, files82, "V8_2_WORK/disc", ("SHARED/COMMON.EXP",)),
         (v82, files82, "V8_2_LOOSE", ("SLUS_008.68",)),
     ):
@@ -115,10 +141,12 @@ def prepare(v8_path: Path, v82_path: Path, output: Path) -> dict:
     upstream.V8_COMMON = inputs / "PS1 game/COMMON.EXP"
     upstream.V8_SELECTOR_VEHICLES = inputs / "PS1 game/SHELL/VEHICLES.EXP"
     upstream.V8_EXE = inputs / "PS1 game/SLUS_005.10"
+    upstream.V8_COCKPITS = inputs / "PS1 game/HUD/ARMS.EXP"
     upstream.V82_COMMON = inputs / "V8_2_WORK/disc/SHARED/COMMON.EXP"
     upstream.V82_EXE = inputs / "V8_2_LOOSE/SLUS_008.68"
     vehicles = connect_lightning(upstream.build_projects())
     vehicles = tuple(replace(v, original_special_type=i) for i,v in enumerate(vehicles))
+    vehicles = connect_engines(vehicles, upstream.V8_EXE.read_bytes())
     package = registry.compile_package(vehicles)
     decoded = registry.decompile_package(package.archive, package.registry)
     if [project.to_dict(v) for v in decoded] != [project.to_dict(v) for v in vehicles]:

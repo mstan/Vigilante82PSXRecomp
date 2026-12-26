@@ -184,6 +184,23 @@ uint32_t upgrade_status(uint32_t object, unsigned index) {
     fail("v82.upgrade.missing_identity");
 }
 uint32_t build_bank(CPUState* cpu, unsigned index);
+// Sequel car banks: sound 0 is the engine loop (80038408, 80039D84), sound 1
+// the driver's phrase (8003AC4C). Original car banks have the engine loop
+// first (see import_original_cars.py) and the phrase wherever SLUS_005.10
+// table 8005EC74 says. One sample may have two entries.
+constexpr unsigned NativeSounds = 2;
+constexpr uint8_t OriginalPhrase[13] = {1, 2, 2, 3, 3, 2, 1, 2, 2, 2, 1, 1, 1};
+std::vector<unsigned> car_sound_order(unsigned index, unsigned count) {
+    for (const auto& vehicle : package.vehicles) {
+        if (vehicle.body != index) continue;
+        const unsigned kind = (vehicle.flags >> 17) & 31;
+        if (kind >= 13 || OriginalPhrase[kind] + 1u >= count) fail("v82.sound.layout");
+        std::vector<unsigned> order{0, OriginalPhrase[kind] + 1u};
+        for (unsigned i = 1; i < count; ++i) order.push_back(i);
+        return order;
+    }
+    fail("v82.sound.unowned_bank");
+}
 #include "v82_original_specials.inc"
 #include "v82_lightning.inc"
 #include "v82_flying_controller.inc"
@@ -235,12 +252,13 @@ uint32_t build_bank(CPUState* cpu, unsigned index) {
         const uint32_t count = source.sound.u16(0), bytes = source.sound.u16(2) * 8u;
         const auto address = call(cpu, 0x80052F9Cu, (bytes + 63) & ~63u);
         if (!address || address >= 0x80000u || bytes > 0x80000u - address) fail("v82.sound.allocation_failed");
-        const uint32_t handle = allocate(4 + count * 4);
+        const auto order = car_sound_order(index, count);
+        const uint32_t handle = allocate(4 + order.size() * 4);
         if (!handle) fail("v82.sound.handle_failed");
-        psx_mod_write_half(handle, count); psx_mod_write_half(handle + 2, uint16_t(address >> 3));
-        for (unsigned i = 0; i < count; ++i) {
-            psx_mod_write_half(handle + 4 + i * 4, uint16_t((address >> 3) + source.sound.u16(4 + i * 4)));
-            psx_mod_write_half(handle + 6 + i * 4, source.sound.u16(6 + i * 4));
+        psx_mod_write_half(handle, order.size()); psx_mod_write_half(handle + 2, uint16_t(address >> 3));
+        for (unsigned i = 0; i < order.size(); ++i) {
+            psx_mod_write_half(handle + 4 + i * 4, uint16_t((address >> 3) + source.sound.u16(4 + order[i] * 4)));
+            psx_mod_write_half(handle + 6 + i * 4, source.sound.u16(6 + order[i] * 4));
         }
         const auto transfer = spu_read(0x1F801DA6u);
         spu_write(0x1F801DA6u, address >> 3);

@@ -34,8 +34,8 @@ label = "Prepared original vehicle banks"
 format = "file"
 hidden = true
 required = true
-size = 1860204
-sha256 = "b444b92dc538e36649551929c2aedb6a3bdc700ced6dfa1b212f6b511f1ab2e3"
+size = 1944512
+sha256 = "d3975d549345ad619ffd933ec5acd76993cb07ea22f4c2f4453585fe68f16ef3"
 
 [[resource]]
 feature = "cars"

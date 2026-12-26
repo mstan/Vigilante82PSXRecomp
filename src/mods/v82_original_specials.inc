@@ -16,7 +16,9 @@ uint32_t invoke(CPUState* c, uint32_t address, uint32_t a0 = 0, uint32_t a1 = 0,
 }
 int32_t signed_half(uint32_t p) { return int16_t(psx_mod_read_half(p)); }
 int32_t shift(uint32_t value, unsigned left, unsigned right) { return int32_t(value << left) >> right; }
-uint32_t sound(uint32_t object) { return rd(rd(object + 0x5C) + 12); }
+// Original sound numbers start after the two entries the sequel's own code uses.
+uint32_t bank_sound(uint32_t bank) { return rd(bank + 12) + NativeSounds * 4; }
+uint32_t sound(uint32_t object) { return bank_sound(rd(object + 0x5C)); }
 uint32_t voice(CPUState* c) { return invoke(c, 0x8001DD9C); }
 
 void aim(CPUState* c, uint32_t object, uint32_t owner, bool alien) {

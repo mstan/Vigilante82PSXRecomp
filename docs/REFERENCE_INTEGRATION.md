@@ -609,7 +609,7 @@ Validation:
 External evidence: `runs/vigilante82-20260930/all-specials-*-counters.json`,
 `all-specials-sheila-full-magazine.json` and accompanying screenshots. New
 registry SHA256: d7b035ed2fb307b2302cc4c3b30537f117808e53d8264f3cdd0cb6c0e746446c;
-archive SHA256: b444b92dc538e36649551929c2aedb6a3bdc700ced6dfa1b212f6b511f1ab2e3.
+archive SHA256: d3975d549345ad619ffd933ec5acd76993cb07ea22f4c2f4453585fe68f16ef3.
 The owner handoff stays at 1x OpenGL without test fixtures. Fresh matches are
 required after the prepared-package change; no donor bytes enter Git.
 
