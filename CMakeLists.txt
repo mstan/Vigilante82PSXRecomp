@@ -143,6 +143,9 @@ if(BUILD_TESTING)
     add_test(NAME v82-resident-catalog COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_resident_catalog.py")
     set_tests_properties(v82-resident-catalog PROPERTIES SKIP_RETURN_CODE 77
         ENVIRONMENT "V82_FRAMEWORK=${PSXRECOMP_ROOT}")
+    add_test(NAME v82-release-config COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_release_config.py")
+    add_test(NAME v82-overlay-profile COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_overlay_profile.py")
+    set_tests_properties(v82-overlay-profile PROPERTIES SKIP_RETURN_CODE 77)
 endif()
 
 # The release folder includes the frozen conversion worker and encoder. Players

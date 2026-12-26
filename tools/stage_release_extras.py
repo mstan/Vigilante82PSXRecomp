@@ -1,8 +1,7 @@
-"""Stage V82's verified media worker, native cache and existing notices."""
+"""Stage V82's verified media worker and existing notices."""
 import argparse
 from pathlib import Path
 import shutil
-import subprocess
 import sys
 from build_media_helper import preparer_revision
 
@@ -24,16 +23,6 @@ def main():
     if (worker / 'preparer-revision').read_text().strip() != expected:
         raise SystemExit('Media worker source/encoder/environment revision is stale; rebuild it')
     shutil.copytree(worker, stage / 'media-tools')
-
-    shared = framework / 'tools/release_stage.py'
-    emitter = stage / 'overlay_toolchain' / ('psxrecomp-game.exe' if sys.platform == 'win32' else 'psxrecomp-game')
-    tag = subprocess.check_output([sys.executable, str(shared), 'cg-tag',
-        '--runtime-include', str(framework / 'runtime/include'),
-        '--recompiler', str(emitter), '--game-toml', str(stage / 'game.toml'),
-        '--flavor-from-build', str(build)], text=True).strip()
-    subprocess.run([sys.executable, str(shared), 'stage-cache', '--game-id',
-        'SLUS-00868', '--cache-src-root', str(ROOT / 'build-release/cache'),
-        '--stage', str(stage), '--cg-tag', tag], check=True)
 
     notices = [
         (ROOT / 'tools/third_party/NOTICE.md', 'V82-THIRD-PARTY-NOTICE.md'),

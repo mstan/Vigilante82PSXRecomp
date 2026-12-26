@@ -1,0 +1,460 @@
+{
+ "schema": "psxrecomp AOT methods v1",
+ "game_id": "SLUS-00868",
+ "disc_hashes": {
+  "sha256": "3d566e609c6f3917a33c1c432bcad760b4aee5afd87f734430e48ba467d4d3ba"
+ },
+ "main_ram_bytes": "0x800000",
+ "expected_records": 4,
+ "strict_bounds": true,
+ "bios_resident": false,
+ "checks": [
+  {
+   "method": "words",
+   "file": "SLUS_008.68",
+   "base": "0x80010000",
+   "file_offset": 2048,
+   "values": {
+    "0x80011568": "0x3c1c8007",
+    "0x8001156c": "0x279ca7f0",
+    "0x80014ffc": "0x3c108020",
+    "0x80015000": "0x8f82061c",
+    "0x80015018": "0xc014808",
+    "0x80052034": "0xac44fff8",
+    "0x8005206c": "0x528c2",
+    "0x80052084": "0x651023",
+    "0x800520b0": "0x210c0",
+    "0x800520b4": "0x822021",
+    "0x800520c4": "0x24820008",
+    "0x80018ac4": "0xc014818",
+    "0x80018ae4": "0xc014818",
+    "0x8001895c": "0x26100014",
+    "0x80018960": "0x41880",
+    "0x80018968": "0x31880",
+    "0x80032500": "0xc006308",
+    "0x80032658": "0x0",
+    "0x8003265c": "0x8c450014",
+    "0x80032664": "0xa42823",
+    "0x80032668": "0xaf8508b0",
+    "0x8003266c": "0xc014862",
+    "0x800324b4": "0x8f8408b0",
+    "0x800324c4": "0xc014818",
+    "0x800183a8": "0x248407ff",
+    "0x800183ac": "0xc014818",
+    "0x800183b0": "0x822024",
+    "0x800183d0": "0xc014862",
+    "0x800135f0": "0xc005394",
+    "0x800135f4": "0x2484ad6c",
+    "0x800135fc": "0x8e020004",
+    "0x80013604": "0x40f809",
+    "0x80014e58": "0xc0060e1",
+    "0x80014ee4": "0x461021",
+    "0x80014ef0": "0xc21021",
+    "0x80014f0c": "0x461021",
+    "0x80014f20": "0x471021",
+    "0x80014f38": "0x8e050000",
+    "0x80014f3c": "0xc014862",
+    "0x800331f4": "0xc005394",
+    "0x80033578": "0xc005394",
+    "0x8006ae0c": "0x2000"
+   }
+  },
+  {
+   "method": "tagged_relocations",
+   "file": "LEVELS/BAYOU.DLL",
+   "image_size": 12404,
+   "relocation_count": 189
+  },
+  {
+   "method": "tagged_relocations",
+   "file": "LEVELS/HARBOR.DLL",
+   "image_size": 13316,
+   "relocation_count": 315
+  },
+  {
+   "method": "tagged_relocations",
+   "file": "LEVELS/LAUNCH.DLL",
+   "image_size": 22648,
+   "relocation_count": 348
+  },
+  {
+   "method": "tagged_relocations",
+   "file": "LEVELS/NUCLEAR.DLL",
+   "image_size": 12692,
+   "relocation_count": 237
+  },
+  {
+   "method": "tagged_relocations",
+   "file": "LEVELS/OILFIELD.DLL",
+   "image_size": 10724,
+   "relocation_count": 170
+  },
+  {
+   "method": "tagged_relocations",
+   "file": "LEVELS/OLYMPIC.DLL",
+   "image_size": 18100,
+   "relocation_count": 247
+  },
+  {
+   "method": "tagged_relocations",
+   "file": "LEVELS/ROUTE66.DLL",
+   "image_size": 21256,
+   "relocation_count": 292
+  },
+  {
+   "method": "tagged_relocations",
+   "file": "LEVELS/STEELMIL.DLL",
+   "image_size": 17960,
+   "relocation_count": 384
+  },
+  {
+   "method": "tagged_relocations",
+   "file": "LEVELS/V8/AIRGRAVE.DLL",
+   "image_size": 6420,
+   "relocation_count": 108
+  },
+  {
+   "method": "tagged_relocations",
+   "file": "LEVELS/V8/CANYNLND.DLL",
+   "image_size": 4776,
+   "relocation_count": 65
+  },
+  {
+   "method": "tagged_relocations",
+   "file": "LEVELS/V8/CASNOCTY.DLL",
+   "image_size": 9332,
+   "relocation_count": 125
+  },
+  {
+   "method": "tagged_relocations",
+   "file": "LEVELS/V8/HOOVRDAM.DLL",
+   "image_size": 7224,
+   "relocation_count": 123
+  },
+  {
+   "method": "tagged_relocations",
+   "file": "LEVELS/V8/OILFIELD.DLL",
+   "image_size": 4456,
+   "relocation_count": 72
+  },
+  {
+   "method": "tagged_relocations",
+   "file": "LEVELS/V8/SANDFACT.DLL",
+   "image_size": 4356,
+   "relocation_count": 67
+  },
+  {
+   "method": "tagged_relocations",
+   "file": "LEVELS/V8/SCRTBASE.DLL",
+   "image_size": 11384,
+   "relocation_count": 191
+  },
+  {
+   "method": "tagged_relocations",
+   "file": "LEVELS/V8/SKIRESRT.DLL",
+   "image_size": 8712,
+   "relocation_count": 126
+  },
+  {
+   "method": "tagged_relocations",
+   "file": "LEVELS/V8/VALLYFRM.DLL",
+   "image_size": 5324,
+   "relocation_count": 107
+  },
+  {
+   "method": "tagged_relocations",
+   "file": "LEVELS/V8/WILDWEST.DLL",
+   "image_size": 7924,
+   "relocation_count": 165
+  },
+  {
+   "method": "tagged_relocations",
+   "file": "SHARED/BUS.DLL",
+   "image_size": 1412,
+   "relocation_count": 33
+  },
+  {
+   "method": "tagged_relocations",
+   "file": "SHARED/CARAVLLE.DLL",
+   "image_size": 2884,
+   "relocation_count": 35
+  },
+  {
+   "method": "tagged_relocations",
+   "file": "SHARED/CORSAIR.DLL",
+   "image_size": 3284,
+   "relocation_count": 42
+  },
+  {
+   "method": "tagged_relocations",
+   "file": "SHARED/ELGUERRO.DLL",
+   "image_size": 4228,
+   "relocation_count": 60
+  },
+  {
+   "method": "tagged_relocations",
+   "file": "SHARED/EXCELSR.DLL",
+   "image_size": 5012,
+   "relocation_count": 31
+  },
+  {
+   "method": "tagged_relocations",
+   "file": "SHARED/FRONTIER.DLL",
+   "image_size": 3428,
+   "relocation_count": 47
+  },
+  {
+   "method": "tagged_relocations",
+   "file": "SHARED/GRBLDER.DLL",
+   "image_size": 5860,
+   "relocation_count": 189
+  },
+  {
+   "method": "tagged_relocations",
+   "file": "SHARED/HALFTRAK.DLL",
+   "image_size": 6244,
+   "relocation_count": 65
+  },
+  {
+   "method": "tagged_relocations",
+   "file": "SHARED/LUNAR.DLL",
+   "image_size": 1844,
+   "relocation_count": 36
+  },
+  {
+   "method": "tagged_relocations",
+   "file": "SHARED/MARATHON.DLL",
+   "image_size": 2420,
+   "relocation_count": 44
+  },
+  {
+   "method": "tagged_relocations",
+   "file": "SHARED/STINGER.DLL",
+   "image_size": 4276,
+   "relocation_count": 74
+  },
+  {
+   "method": "tagged_relocations",
+   "file": "SHARED/STNTBIKE.DLL",
+   "image_size": 5444,
+   "relocation_count": 65
+  },
+  {
+   "method": "tagged_relocations",
+   "file": "SHARED/TBOLT.DLL",
+   "image_size": 2052,
+   "relocation_count": 38
+  },
+  {
+   "method": "tagged_relocations",
+   "file": "SHARED/TOWTRUCK.DLL",
+   "image_size": 3524,
+   "relocation_count": 32
+  },
+  {
+   "method": "tagged_relocations",
+   "file": "SHARED/TRUCK.DLL",
+   "image_size": 7172,
+   "relocation_count": 73
+  },
+  {
+   "method": "tagged_relocations",
+   "file": "SHARED/TSUNAMI.DLL",
+   "image_size": 3396,
+   "relocation_count": 49
+  },
+  {
+   "method": "tagged_relocations",
+   "file": "SHARED/VERTIGO.DLL",
+   "image_size": 3764,
+   "relocation_count": 56
+  },
+  {
+   "method": "tagged_relocations",
+   "file": "SHARED/WUNDER.DLL",
+   "image_size": 2132,
+   "relocation_count": 31
+  },
+  {
+   "method": "tagged_relocations",
+   "file": "SHELL/LOAD.DLL",
+   "image_size": 42788,
+   "relocation_count": 437
+  },
+  {
+   "method": "tagged_relocations",
+   "file": "SHELL/SHELL.DLL",
+   "image_size": 93264,
+   "relocation_count": 3282
+  }
+ ],
+ "images": [
+  {
+   "method": "tagged_relocated_files",
+   "files": [
+    "SHELL/SHELL.DLL"
+   ],
+   "placements": [
+    {
+     "load_addr": "0x801d7570",
+     "entry_pointer_offsets": [
+      4
+     ],
+     "excluded_ranges": [
+      {
+       "start": "0x801e9680",
+       "end": "0x801e96c4",
+       "reason": "Memory-card library patch of the BIOS; the BIOS may rewrite it before it runs",
+       "sha256": "f218c1f36f70c2896f3e85a4c14720de6802a7f12bf46cebd013c57a63d5d424"
+      },
+      {
+       "start": "0x801e97f0",
+       "end": "0x801e9860",
+       "reason": "Memory-card library patch of the BIOS; the BIOS may rewrite it before it runs",
+       "sha256": "01ab5f6f4f13efb49030ec8744579c41613c3316b9a8887f10ef2bd2f6e92a0f"
+      }
+     ]
+    },
+    {
+     "load_addr": "0x801e0f68",
+     "entry_pointer_offsets": [
+      4
+     ],
+     "excluded_ranges": [
+      {
+       "start": "0x801f3078",
+       "end": "0x801f30bc",
+       "reason": "Memory-card library patch of the BIOS; the BIOS may rewrite it before it runs",
+       "sha256": "90b744f4423294a8656392c90c605fa1dfc77745d42b4a7e2a2e883b2af629ec"
+      },
+      {
+       "start": "0x801f31e8",
+       "end": "0x801f3258",
+       "reason": "Memory-card library patch of the BIOS; the BIOS may rewrite it before it runs",
+       "sha256": "62d5fe5b95d03531067a86342ffd45ac1a5d6edbf09506b072a38239854bddea"
+      }
+     ]
+    },
+    {
+     "load_addr": "0x807d8d78",
+     "excluded_ranges": [
+      {
+       "start": "0x807dd304",
+       "end": "0x807dd880",
+       "reason": "Changed by the content menus (tools/vehicle_menu.py, tools/dreamland_menu.py)",
+       "sha256": "0a925310b47b5dcfe0bbfbba9c1d4ca2938a4affa67670e8e33f8a1f1d242873"
+      },
+      {
+       "start": "0x807dd880",
+       "end": "0x807de0e4",
+       "reason": "Changed by the content menus (tools/vehicle_menu.py, tools/dreamland_menu.py)",
+       "sha256": "ee8fc3d57f042e5edfc93fbcf413820fe3dd0fb69e7838f1ee39e1de6369848f"
+      },
+      {
+       "start": "0x807de1b8",
+       "end": "0x807dec84",
+       "reason": "Changed by the content menus (tools/vehicle_menu.py, tools/dreamland_menu.py)",
+       "sha256": "d3cee92a5050613de08b613ea91b63226f9e9ce250d9f7cee7c2673d2b712247"
+      },
+      {
+       "start": "0x807df414",
+       "end": "0x807e084c",
+       "reason": "Changed by the content menus (tools/vehicle_menu.py, tools/dreamland_menu.py)",
+       "sha256": "e564097584d7092b158b3dae44749ea5adf62bc07b9391c32dd2f5fa66f598ac"
+      },
+      {
+       "start": "0x807e084c",
+       "end": "0x807e18c0",
+       "reason": "Changed by the content menus (tools/vehicle_menu.py, tools/dreamland_menu.py)",
+       "sha256": "3e1f0602d39939403f9659e9ebc10e306a9da8dfcb51e53e21c1e736cb772071"
+      },
+      {
+       "start": "0x807e7b28",
+       "end": "0x807e8940",
+       "reason": "Changed by the content menus (tools/vehicle_menu.py, tools/dreamland_menu.py)",
+       "sha256": "ca9b1e243d8a8ef1f94d3350de75622ad58961a5114b2ea01adc54445d0e7eab"
+      },
+      {
+       "start": "0x807e934c",
+       "end": "0x807e9774",
+       "reason": "Changed by the content menus (tools/vehicle_menu.py, tools/dreamland_menu.py)",
+       "sha256": "1207451ea8a76dc5a10a75b2895965fa627dd107535247b521187b5206d80310"
+      },
+      {
+       "start": "0x807eae88",
+       "end": "0x807eaecc",
+       "reason": "Memory-card library patch of the BIOS; the BIOS may rewrite it before it runs",
+       "sha256": "ac47903fe49ecd71b8c605658787b24a1c90ec65748d4650271ab8e3028428af"
+      },
+      {
+       "start": "0x807eaff8",
+       "end": "0x807eb068",
+       "reason": "Memory-card library patch of the BIOS; the BIOS may rewrite it before it runs",
+       "sha256": "ad9f51e430d80bb47e6b4683f900f5ae3c8fe95dcf7d8985727cf391bbf6532b"
+      }
+     ]
+    },
+    {
+     "load_addr": "0x807e2770",
+     "excluded_ranges": [
+      {
+       "start": "0x807e6cfc",
+       "end": "0x807e7278",
+       "reason": "Changed by the content menus (tools/vehicle_menu.py, tools/dreamland_menu.py)",
+       "sha256": "78d153c39b71d969c8ed86c2434f990f8cda1d087579bfb1c3b994bd0a9a7fa2"
+      },
+      {
+       "start": "0x807e7278",
+       "end": "0x807e7adc",
+       "reason": "Changed by the content menus (tools/vehicle_menu.py, tools/dreamland_menu.py)",
+       "sha256": "1f876a5af60f24c480a09f5072ae3e36ae56e686c208d047fcfe322418abd47f"
+      },
+      {
+       "start": "0x807e7bb0",
+       "end": "0x807e867c",
+       "reason": "Changed by the content menus (tools/vehicle_menu.py, tools/dreamland_menu.py)",
+       "sha256": "345de6e25a10994d7557969c496fa798ed2c640f813b99a874423348bb945f17"
+      },
+      {
+       "start": "0x807e8e0c",
+       "end": "0x807ea244",
+       "reason": "Changed by the content menus (tools/vehicle_menu.py, tools/dreamland_menu.py)",
+       "sha256": "eb22643b9d7daae150b640b58c2a2a149b4d96e9804b2b0c557b4dd808493d3c"
+      },
+      {
+       "start": "0x807ea244",
+       "end": "0x807eb2b8",
+       "reason": "Changed by the content menus (tools/vehicle_menu.py, tools/dreamland_menu.py)",
+       "sha256": "900ef94e3ec78f09335f1acfcb7ae2eb494025049b75cdc4a006a103ffe318c5"
+      },
+      {
+       "start": "0x807f1520",
+       "end": "0x807f2338",
+       "reason": "Changed by the content menus (tools/vehicle_menu.py, tools/dreamland_menu.py)",
+       "sha256": "a599343ff76de75085c17aec6a813246e127f8a8670381f4b0f3708a7f11010f"
+      },
+      {
+       "start": "0x807f2d44",
+       "end": "0x807f316c",
+       "reason": "Changed by the content menus (tools/vehicle_menu.py, tools/dreamland_menu.py)",
+       "sha256": "8c408a267c1cc1839d31f955169bbe8d5326b432e93448eab977200caa5bea6e"
+      },
+      {
+       "start": "0x807f4880",
+       "end": "0x807f48c4",
+       "reason": "Memory-card library patch of the BIOS; the BIOS may rewrite it before it runs",
+       "sha256": "585490941266a2ef35cbf60347f73b90f0e6056448c5a075f7f71a7d2a71add1"
+      },
+      {
+       "start": "0x807f49f0",
+       "end": "0x807f4a60",
+       "reason": "Memory-card library patch of the BIOS; the BIOS may rewrite it before it runs",
+       "sha256": "6f5cb00aad89bd0dc7ed1ea6aabb0883598f783c3af31b00c90859ee1c563a98"
+      }
+     ]
+    }
+   ],
+   "allow_missing": true
+  }
+ ]
+}
