@@ -6,6 +6,7 @@
  * objects, including timers, targets and the shared bank handle. */
 namespace special_roster {
 using original_specials::invoke;
+using original_specials::bank_sound;
 using original_specials::sound;
 using original_specials::voice;
 using original_specials::signed_half;
@@ -57,8 +58,8 @@ uint32_t model(CPUState* c,uint32_t bank,unsigned kind,unsigned size=0x98,unsign
 }
 void children(uint32_t o,uint32_t callback){for(auto n=rd(o+0x10);n;n=rd(n+0xC))wr(n,callback);}
 void play(CPUState* c,uint32_t bank,unsigned sample,uint32_t pos=0){
-    if(pos)invoke(c,0x8001E628,voice(c),rd(bank+12),sample,pos);
-    else invoke(c,0x8001E14C,voice(c),rd(bank+12),sample);
+    if(pos)invoke(c,0x8001E628,voice(c),bank_sound(bank),sample,pos);
+    else invoke(c,0x8001E14C,voice(c),bank_sound(bank),sample);
 }
 uint32_t sound_cache(){
     if(package.original_effects_bank==65535)return 0;

@@ -24,6 +24,13 @@ int main(int argc, char** argv) {
         for (unsigned i = 0; i < package.vehicles.size(); ++i) {
             const auto& v = package.vehicles[i];
             transformations += v.transforms(); flying += v.flying();
+            // The engine is first and loops; every original sound follows it.
+            const auto sound = package.banks[v.body].sound;
+            constexpr unsigned Sounds[13] = {2, 3, 3, 4, 4, 3, 2, 3, 3, 3, 2, 2, 3};
+            const unsigned extra = i == 1 || i == 7 || i == 12 ? 2 : 0;   // added impact effects
+            if (sound.u16(0) != 1 + Sounds[i] + extra || sound.u16(6) != 0x400 ||
+                sound.sub(4 + sound.u16(0) * 4 + sound.u16(8) * 8 - 16, 16).data[1] != 3)
+                throw std::runtime_error("original engine loop missing");
             if (v.stats[13] != 64 + i) throw std::runtime_error("independent runtime type");
             if (!(v.flags & (1u << 23)) || ((v.flags >> 17) & 31) != i)
                 throw std::runtime_error("original special capability missing");

@@ -75,7 +75,189 @@ def engine_targets():
             int(new[5:], 16) for old, new in ENGINE_CALLS.items()}
 
 
+CODE_START, CODE_END = 0x2C0, 0x3208
+LOADS = {0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26}
+
+
+def is_transfer(word):
+    op = word >> 26
+    return 1 <= op <= 7 or (op == 0 and word & 63 in (8, 9))
+
+
+def registers_read(word):
+    op, rs, rt, function = word >> 26, (word >> 21) & 31, (word >> 16) & 31, word & 63
+    if op == 0:
+        if function in (0, 2, 3):
+            return {rt}
+        if function in (8, 9, 0x11, 0x13):
+            return {rs}
+        if function in (0x0C, 0x0D, 0x10, 0x12):
+            return set()
+        if function in (4, 6, 7, 0x18, 0x19, 0x1A, 0x1B) or 0x20 <= function <= 0x2B:
+            return {rs, rt}
+    elif op in (2, 3, 15):
+        return set()
+    elif op in (1, 6, 7) or 8 <= op <= 14 or op in LOADS:  # lwl/lwr forward to each other
+        return {rs}
+    elif op in (4, 5, 0x28, 0x29, 0x2A, 0x2B, 0x2E):
+        return {rs, rt}
+    raise ValueError(f"Instruction {word:08X} has no defined load-delay rule")
+
+
+def load_hazards(data, report):
+    """Loads whose next executed instruction already reads the loaded register."""
+    image_end = read32(data, 0)
+    water, table = int(report["water_trampoline"], 16), int(report["event_table"], 16)
+    result = []
+    for start, end in ((CODE_START, table), (water, image_end)):
+        for at in range(start, end - 4, 4):
+            word = read32(data, at)
+            target = (word >> 16) & 31
+            if word >> 26 not in LOADS or not target:
+                continue
+            if at > start and is_transfer(read32(data, at - 4)):
+                result.append(at)  # the next instruction is on another path
+            elif target in registers_read(read32(data, at + 4)):
+                result.append(at)
+    return result
+
+
+def add_load_delays(data, report):
+    """Give every load the R3000's one-instruction delay.
+
+    The N64 CPU waits for a load, so its compiler reads the register in the
+    very next instruction. The PlayStation CPU still sees the old value there:
+    each event table's `lw v0; jr v0` would jump into the table itself. Insert
+    the missing nops and move loads out of delay slots, then map every branch,
+    jump, relocation and reported offset to its new place.
+    """
+    image_end = read32(data, 0)
+    water, table = int(report["water_trampoline"], 16), int(report["event_table"], 16)
+    records = relocations(data)
+    kinds = {entry & ~3: entry & 3 for entry, _ in records}
+
+    def code(at):
+        return CODE_START <= at < CODE_END or water <= at < image_end
+
+    def branch_target(at, word):
+        return at + 4 + 4 * signed16(word)
+
+    entries = set(report["continuations"]) | set(report["pointer_entries"])
+    entries |= {f["offset"] for f in report["functions"] + report["trampolines"]}
+    for entry, symbol in records:
+        at, kind = entry & ~3, entry & 3
+        word = read32(data, at)
+        entries.add({0: word, 1: symbol, 2: word & 0xFFFF, 3: (word & 0x03FFFFFF) << 2}[kind])
+    for at in range(CODE_START, image_end, 4):
+        word = read32(data, at)
+        if code(at) and word >> 26 in (1, 4, 5, 6, 7):
+            entries.add(branch_target(at, word))
+
+    # (original offset or None for an added nop, word), in output order.
+    output, place, nops, moved = [], {}, 0, 0
+    at = CODE_START
+    while at < image_end:
+        word = read32(data, at)
+        if not code(at) or not is_transfer(word):
+            output.append((at, word))
+            at += 4
+            continue
+        if not code(at + 4):
+            raise ValueError("Control transfer has no delay slot")
+        delay = read32(data, at + 4)
+        loaded = (delay >> 16) & 31
+        if delay >> 26 not in LOADS or not loaded:
+            output += [(at, word), (at + 4, delay)]
+        else:
+            # The load's delay would fall on whatever the transfer reaches.
+            link = {31} if word >> 26 == 3 else ({(word >> 11) & 31} if word >> 26 == 0 and word & 63 == 9 else set())
+            if at + 4 in entries or loaded in registers_read(word) | link or registers_read(delay) & link:
+                raise ValueError(f"Load at {at + 4:X} cannot leave its delay slot")
+            place[at] = len(output)
+            output += [(at + 4, delay), (at, word), (None, 0)]
+            moved += 1
+        at += 8
+    delayed = []
+    for index, (at, word) in enumerate(output):
+        delayed.append((at, word, index))
+        if at is None or not code(at) or word >> 26 not in LOADS or not (word >> 16) & 31:
+            continue
+        if index + 1 == len(output) or (output[index + 1][0] is not None and not code(output[index + 1][0])):
+            raise ValueError("Load is the last instruction of its code region")
+        if (word >> 16) & 31 in registers_read(output[index + 1][1]):
+            delayed.append((None, 0, None))
+            nops += 1
+
+    moves, by_index = {}, {}
+    for number, (at, _, index) in enumerate(delayed):
+        offset = CODE_START + number * 4
+        if index is not None:
+            by_index[index] = offset
+        if at is not None:
+            moves[at] = offset
+    homes = dict(moves)  # where each original word is now
+    for at, index in place.items():
+        moves[at] = by_index[index]  # reaching the transfer runs its load first
+    new_end = CODE_START + len(delayed) * 4
+    moves[image_end] = new_end
+
+    def move(offset):
+        if offset < CODE_START:
+            return offset
+        if offset not in moves:
+            raise ValueError(f"Offset {offset:X} has no converted place")
+        return moves[offset]
+
+    result = bytearray(data[:CODE_START])
+    for number, (at, word, _) in enumerate(delayed):
+        if at is not None and code(at) and word >> 26 in (1, 4, 5, 6, 7):
+            distance = (move(branch_target(at, word)) - (CODE_START + number * 4) - 4) >> 2
+            if not -0x8000 <= distance < 0x8000:
+                raise ValueError("Branch no longer reaches its target")
+            word = (word & 0xFFFF0000) | (distance & 0xFFFF)
+        result.extend(struct.pack("<I", word))
+    moved_records = []
+    for entry, symbol in records:
+        at, kind = entry & ~3, entry & 3
+        home = at if at < CODE_START else homes[at]
+        word = read32(result, home)
+        if kind == 0:
+            word = move(word)
+        elif kind == 1:
+            symbol = move(symbol)
+        elif kind == 2:
+            word = (word & 0xFFFF0000) | move(word & 0xFFFF)
+        else:
+            word = (word & 0xFC000000) | (move((word & 0x03FFFFFF) << 2) >> 2)
+        put32(result, home, word)
+        moved_records.append((home | kind, symbol))
+    put32(result, 0, new_end)
+    for entry, symbol in moved_records:
+        result.extend(struct.pack("<I", entry))
+        if symbol is not None:
+            result.extend(struct.pack("<I", symbol))
+    result.extend(struct.pack("<I", U32))
+
+    def span(function):
+        start = move(function["offset"])
+        return dict(function, offset=start, size=move(function["offset"] + function["size"]) - start)
+
+    # "patches" keeps the offsets of the code before this step.
+    return bytes(result), dict(report, water_trampoline=hex(move(water)), event_table=hex(move(table)),
+                               functions=[span(f) for f in report["functions"]],
+                               trampolines=[span(f) for f in report["trampolines"]],
+                               continuations=sorted(map(move, report["continuations"])),
+                               pointer_entries=sorted(map(move, report["pointer_entries"])),
+                               load_delays=dict(nops=nops, moved_from_delay_slots=moved,
+                                                moves=sorted(moves.items())))
+
+
 def convert(source):
+    return add_load_delays(*convert_code(source))
+
+
+def convert_code(source):
+    """The converted code at its original offsets, with N64 load timing."""
     data = bytearray(translate(source, 0x2C0, 0x3208))
     original = bytes(data)
     records = relocations(data)

@@ -47,12 +47,19 @@
  *      (ra 8001DFE8) and polls SpuIsTransferCompleted. A DMA-mode chunk is
  *      completed synchronously (psx_mod_spu_upload of the DMA's whole
  *      16-word blocks) with libspu's own bookkeeping, so the poll succeeds.
+ *   F  Before the upload, 8001DEA8 stops every voice (8001DC6C, ra 8001DF44)
+ *      if any bank was freed since the last load. From the disc that comes
+ *      after the seek, so the menu's confirm sound is heard first; with a
+ *      resident stream it came 24 samples after key-on and the sound was
+ *      never heard. One-shot voices playing from a bank that is still loaded
+ *      now finish. Freed banks and voices held by an owner (gp+E44: engines
+ *      and other loops) stop as before.
  * Each shim runs only from those load-only call sites, only while the
  * resident pack is active and the code contract (loader plus every function
  * above) matches, and otherwise leaves the original path. Every decision
  * depends on guest state and the pack alone, so netplay peers with the same
  * plan agree. Debug builds: PSX_V82_LOAD_FLOOR=0 keeps resident serving and
- * turns the five shims off (A/B comparison). */
+ * turns the six shims off (A/B comparison). */
 #include <stdint.h>
 
 namespace v82_resident {
@@ -92,5 +99,13 @@ constexpr uint32_t SpuDone = 0x800641B4u, SpuCallback = 0x800641B8u;
 constexpr uint32_t SpuTMode = 0x800641D0u, SpuDmaSource = 0x800641D4u, SpuDmaBlocks = 0x800641D8u;
 constexpr uint32_t SpuDelayPtr = 0x80064194u;     /* -> 1F801014 */
 constexpr uint32_t SpuWriteMax = 0x7EFF0u;
+/* F: SpuMalloc (80052F9C) keeps {address | flags, bytes} blocks, entries
+ * 0..last; a block in use has no flag. */
+constexpr uint32_t StopVoices = 0x8001DC6Cu, BankStopReturn = 0x8001DF44u;
+constexpr uint32_t SetKey = 0x8001DC0Cu;          /* (on, voice mask) */
+constexpr uint32_t GpHeldVoices = 0xE44u;
+constexpr uint32_t SpuBlocks = 0x800641E8u, SpuLastBlock = 0x800641E4u;
+constexpr uint32_t SpuBlockFlags = 0xF0000000u, SpuBlockLimit = 1024u;
+constexpr uint32_t VoiceCount = 24u, VoiceStart = 0x1F801C06u; /* u16 >> 3, stride 16 */
 
 }  // namespace v82_resident

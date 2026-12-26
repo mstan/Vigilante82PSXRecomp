@@ -8,6 +8,7 @@
 #include "mod_netplay.h"
 #include "mod_plugins.h"
 #include "mod_runtime.h"
+#include "psx_path_utf8.h"
 #include "savestate.h"
 #include "sio.h"
 #include <array>
@@ -194,7 +195,7 @@ int main(int argc,char **argv) {
     CHECK(slurp(session/"session.json").find("\"netplay\": false")!=std::string::npos);
     CHECK(slurp(session/"session.json").find("baseline")==std::string::npos);
     {auto location=slurp(std::filesystem::path(save_root)/"diagnostics-location.txt");
-     CHECK(location.find(std::filesystem::absolute(session).make_preferred().u8string())!=std::string::npos &&
+     CHECK(location.find(psx_path::utf8(std::filesystem::absolute(session).make_preferred()))!=std::string::npos &&
            location.find("zip this entire session folder")!=std::string::npos);}
 
     // ---- Replay with idle physical pads: zero divergence ----------------------

@@ -31,7 +31,7 @@ void fake_worker(const fs::path&, const fs::path& request, const fs::path& respo
     write(produced, "good");
     check(file_hash(produced) == toml::find<std::string>(output, "sha256"), "helper verified its output");
     if (mutate_in_worker) write(selected, "changed");
-    write(response, "[outputs]\nmenu = " + quoted(produced.u8string()) + "\n");
+    write(response, "[outputs]\nmenu = " + quoted(psx_path::utf8(produced)) + "\n");
     // A success response exists and the helper checked SHA. Replace the file
     // before the parent can bind its receipt to a filesystem identity.
     if (corrupt_in_worker) replace_preserving_time(produced, "evil");

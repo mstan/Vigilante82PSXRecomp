@@ -12,7 +12,7 @@ include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/LauncherArtwork.cmake")
 if(NOT PSXRECOMP_HAS_RECOMP_NET)
     message(FATAL_ERROR "V8:2 netplay requires recomp-net; initialize the framework submodule or set RECOMP_NET_ROOT.")
 endif()
-file(GLOB GAME_C CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/generated/SLUS_008.68_full_[0-9][0-9].c")
+file(GLOB GAME_C CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/generated/SLUS_008.68_full_[0-9]*.c")
 if(NOT GAME_C)
     set(GAME_C "${CMAKE_CURRENT_SOURCE_DIR}/generated/SLUS_008.68_full.c")
 endif()
@@ -23,7 +23,7 @@ if(PSX_PUBLIC_RELEASE OR PSX_RELEASE_CHANNEL STREQUAL "playtest")
     list(APPEND V82_EXCLUDED_BUILTINS psx.enhancement.hd-textures)
 endif()
 # PGXP: the one runtime is the PGXP hook flavour (-DPSX_PGXP=1, overlay
-# flavour 2), so the default-on psx.enhancement.pgxp package reaches dataflow
+# flavour 2), so the default-on [video] PGXP settings reach dataflow
 # coverage. The generated C already carries the PGXP_*() hook sites.
 psxrecomp_add_runtime_target(psx-runtime
     PGXP
@@ -60,8 +60,28 @@ if(GIT_FOUND AND V82_SOURCE_REV STREQUAL "nogit")
 endif()
 set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/src/mods/v82_diagnostics.cpp" APPEND PROPERTY
     COMPILE_DEFINITIONS "V82_DIAGNOSTIC_BUILD_ID=\"${V82_RELEASE_VERSION}+${V82_SOURCE_REV}\"")
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/v82_build_manifest.cmake")
+v82_register_build_manifest()
 if(BUILD_TESTING)
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    # Netplay is qualified for the release compiler only; the catalog refuses
+    # any other build, so these two tests exist where the release is built.
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND
+       ((WIN32 AND CMAKE_CXX_COMPILER_VERSION VERSION_EQUAL "15.2.0") OR
+        (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_VERSION VERSION_EQUAL "13.3.0")))
+        add_executable(v82-host-profile-test tests/test_host_profile.cpp
+            src/mods/v82_host_profile.cpp "${PSXRECOMP_ROOT}/runtime/src/psx_sha256.c"
+            "${PSXRECOMP_ROOT}/runtime/src/netplay_host_profile.c")
+        target_include_directories(v82-host-profile-test PRIVATE "${PSXRECOMP_ROOT}/runtime/include")
+        target_compile_definitions(v82-host-profile-test PRIVATE PSX_NO_DEBUG_TOOLS=1 PSX_PGXP=1
+            "PSX_EXECUTION_PROFILE_CONFIG=\"${CMAKE_CURRENT_BINARY_DIR}/psx_execution/psx-runtime/profile.h\"")
+        target_link_libraries(v82-host-profile-test PRIVATE recomp-mod-core::hash)
+        target_compile_options(v82-host-profile-test PRIVATE -UNDEBUG)
+        add_test(NAME v82-host-profile COMMAND v82-host-profile-test)
+        add_test(NAME v82-netplay-build COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_release_config.py" --build-dir "${CMAKE_CURRENT_BINARY_DIR}")
+    endif()
+    add_test(NAME v82-release-check COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_release_check.py")
     foreach(enhancement widescreen music unsplit)
         add_executable(v82-${enhancement}-test tests/test_${enhancement}.cpp)
         target_include_directories(v82-${enhancement}-test PRIVATE "${PSXRECOMP_ROOT}/runtime/include")
@@ -78,7 +98,8 @@ if(BUILD_TESTING)
     target_include_directories(v82-media-receipt-test PRIVATE
         "${PSXRECOMP_ROOT}/runtime/include" "${PSXRECOMP_ROOT}/recompiler/include"
         "${PSXRECOMP_ROOT}/recompiler/lib/toml11")
-    target_link_libraries(v82-media-receipt-test PRIVATE chdr-static)
+    target_link_libraries(v82-media-receipt-test PRIVATE chdr-static
+        recomp-image-core::core recomp-mod-core::hash)
     add_test(NAME v82-media-receipt COMMAND v82-media-receipt-test)
     # Host-only diagnostics tests (no disc, BIOS or window).
     find_package(Threads REQUIRED)
@@ -122,6 +143,10 @@ if(BUILD_TESTING)
     add_executable(v82-original-specials-test tests/test_original_specials.cpp src/mods/v82_vehicle_package.cpp)
     target_include_directories(v82-original-specials-test PRIVATE src/mods "${PSXRECOMP_ROOT}/runtime/include")
     add_test(NAME v82-original-specials COMMAND v82-original-specials-test)
+    add_executable(v82-car-sounds-test tests/test_car_sounds.cpp src/mods/v82_vehicle_package.cpp)
+    target_include_directories(v82-car-sounds-test PRIVATE src/mods "${PSXRECOMP_ROOT}/runtime/include")
+    add_test(NAME v82-car-sounds COMMAND v82-car-sounds-test)
+    add_test(NAME v82-original-engines COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_original_engines.py")
     add_executable(v82-guest-heap-test tests/test_guest_heap.cpp src/mods/v82_vehicle_package.cpp)
     target_include_directories(v82-guest-heap-test PRIVATE src/mods "${PSXRECOMP_ROOT}/runtime/include")
     add_test(NAME v82-guest-heap COMMAND v82-guest-heap-test)
@@ -138,6 +163,9 @@ if(BUILD_TESTING)
     add_test(NAME v82-resident-catalog COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_resident_catalog.py")
     set_tests_properties(v82-resident-catalog PROPERTIES SKIP_RETURN_CODE 77
         ENVIRONMENT "V82_FRAMEWORK=${PSXRECOMP_ROOT}")
+    add_test(NAME v82-release-config COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_release_config.py")
+    add_test(NAME v82-overlay-profile COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_overlay_profile.py")
+    set_tests_properties(v82-overlay-profile PROPERTIES SKIP_RETURN_CODE 77)
 endif()
 
 # The release folder includes the frozen conversion worker and encoder. Players

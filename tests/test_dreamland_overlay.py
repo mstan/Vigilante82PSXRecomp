@@ -90,6 +90,68 @@ class Relocation(unittest.TestCase):
         self.assertEqual(port.read32(result, 16), 0x080E2008)
 
 
+def layout(words, **report):
+    """A minimal converted overlay: code, then a one-word table, then a stub."""
+    code = [0x24000000 | n for n in range((port.CODE_END - port.CODE_START) // 4)]
+    code[:len(words)] = words
+    table, stub = port.CODE_END, port.CODE_END + 4
+    data = bytearray(port.CODE_START) + struct.pack(f"<{len(code)}I", *code)
+    data += struct.pack("<3I", port.CODE_START + 8, 0x08000000 | (port.CODE_START + 8) >> 2, 0)
+    port.put32(data, 0, len(data))
+    data += struct.pack("<3I", table, stub | 3, port.U32)
+    return bytes(data), dict(dict(water_trampoline=hex(stub), event_table=hex(table), functions=[
+        dict(name="all", offset=port.CODE_START, size=port.CODE_END - port.CODE_START)], trampolines=[
+        dict(name="stub", offset=stub, size=8)], continuations=[], pointer_entries=[]), **report)
+
+
+class LoadDelay(unittest.TestCase):
+    START = port.CODE_START
+
+    def words(self, result, count):
+        return [port.read32(result, self.START + 4 * n) for n in range(count)]
+
+    def test_event_jump_waits_for_its_target(self):
+        # lw v0,(v1); jr v0; nop - then a branch back over the added nop.
+        source = [0x8C620000, 0x00400008, 0, 0x1000FFFE, 0]
+        data, report = layout(source)
+        self.assertEqual(port.load_hazards(data, report), [self.START])
+        result, moved = port.add_load_delays(data, report)
+        self.assertEqual(self.words(result, 6), [0x8C620000, 0, 0x00400008, 0, 0x1000FFFE, 0])
+        self.assertEqual(port.load_hazards(result, moved), [])
+        # Table and jump both follow the instruction they named.
+        self.assertEqual(moved["event_table"], hex(port.CODE_END + 4))
+        self.assertEqual(port.read32(result, port.CODE_END + 4), self.START + 12)
+        self.assertEqual((port.read32(result, port.CODE_END + 8) & 0x03FFFFFF) << 2, self.START + 12)
+        self.assertEqual(moved["functions"][0]["size"], port.CODE_END - self.START + 4)
+
+    def test_branch_over_an_added_nop_is_longer(self):
+        # beq zero,zero,+4; nop; lw v0,(v1); addiu v0,v0,1; target
+        data, report = layout([0x10000003, 0, 0x8C620000, 0x24420001, 0])
+        result, _ = port.add_load_delays(data, report)
+        self.assertEqual(self.words(result, 5), [0x10000004, 0, 0x8C620000, 0, 0x24420001])
+
+    def test_load_leaves_a_delay_slot(self):
+        # jal; lw a0,(sp) - the callee may read a0 at once.
+        data, report = layout([0x0C000000 | (self.START + 0x40) >> 2, 0x8FA40000, 0])
+        result, moved = port.add_load_delays(data, report)
+        self.assertEqual(self.words(result, 3)[0], 0x8FA40000)
+        self.assertEqual(self.words(result, 3)[1] >> 26, 3)
+        self.assertEqual(self.words(result, 3)[2], 0)
+        self.assertEqual(port.load_hazards(result, moved), [])
+
+    def test_load_that_cannot_move_is_refused(self):
+        # bnez v0; lw v0,(v1) - moving it would change the branch.
+        data, report = layout([0x14400002, 0x8C620000, 0, 0, 0])
+        with self.assertRaises(ValueError):
+            port.add_load_delays(data, report)
+
+    def test_unaligned_pair_needs_no_wait_between_its_halves(self):
+        # lwl t0,3(a0); lwr t0,0(a0); sw t0,(a1)
+        data, report = layout([0x88880003, 0x98880000, 0xACA80000])
+        result, _ = port.add_load_delays(data, report)
+        self.assertEqual(self.words(result, 4), [0x88880003, 0x98880000, 0, 0xACA80000])
+
+
 class OwnerOverlay(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -98,7 +160,66 @@ class OwnerOverlay(unittest.TestCase):
             raise unittest.SkipTest("V82_DREAMLAND_ROM is not set")
         cls.source = V8N64Rom(Path(path)).decoded("DREAMLND.DLL")
         cls.intermediate = translate(cls.source, 0x2C0, 0x3208)
-        cls.result, cls.report = port.convert(cls.source)
+        cls.result, cls.report = port.convert_code(cls.source)
+
+    def test_load_delays_change_nothing_but_the_timing(self):
+        final, report = port.convert(self.source)
+        moves = dict(report["load_delays"]["moves"])
+        self.assertEqual(len(port.load_hazards(self.result, self.report)), report["load_delays"]["nops"])
+        self.assertEqual(port.load_hazards(final, report), [])
+        table = int(self.report["event_table"], 16)
+        image_end = port.read32(self.result, 0)
+        for base in (port.LOAD_BASE, 0x807536F8, 0x8075FF04):
+            old, new = port.relocate(self.result, base), port.relocate(final, base)
+
+            def place(address):
+                return base + moves.get(address - base, address - base)
+            self.assertEqual(len(new), moves[image_end])
+            kept = set()
+            for at in range(port.CODE_START, image_end, 4):
+                before, after = port.read32(old, at), port.read32(new, moves[at])
+                kept.add(moves[at])
+                op = before >> 26
+                code = at < port.CODE_END or at >= int(self.report["water_trampoline"], 16)
+                if not code:
+                    self.assertEqual(after, place(before))
+                elif op in (1, 4, 5, 6, 7):
+                    self.assertEqual(before >> 16, after >> 16)
+                    self.assertEqual(moves[at + 4 + 4*port.signed16(before)],
+                                     moves[at] + 4 + 4*port.signed16(after))
+                elif op in (2, 3):
+                    jump = lambda word: 0x80000000 | (word & 0x03FFFFFF) << 2
+                    self.assertEqual((op, place(jump(before))), (after >> 26, jump(after)))
+                elif at not in {e & ~3 for e, _ in port.relocations(self.result)}:
+                    self.assertEqual(before, after)
+            for at in range(port.CODE_START, len(new), 4):
+                if at not in kept:
+                    self.assertEqual(port.read32(new, at), 0)
+            # Each relocated high half still pairs with its low half.
+            for start in range(4, port.CODE_START, 4):
+                if (start, None) in port.relocations(self.result):
+                    self.assertEqual(port.read32(new, start), place(port.read32(old, start)))
+            highs = {}
+            for entry, symbol in port.relocations(self.result):
+                at, kind = entry & ~3, entry & 3
+                if kind == 1:
+                    highs[(port.read32(old, at) >> 16) & 31] = at
+                elif kind == 2:
+                    low = port.read32(old, at)
+                    high = highs[(low >> 21) & 31]
+                    resolve = lambda image, h, l: (((port.read32(image, h) & 0xFFFF) << 16) +
+                                                   port.signed16(port.read32(image, l))) & port.U32
+                    self.assertEqual(place(resolve(old, high, at)), resolve(new, moves[high], moves[at]))
+        self.assertEqual(int(report["event_table"], 16), moves[table])
+
+    def test_stress_fixture_offsets(self):
+        _, report = port.convert(self.source)
+        moves = dict(report["load_delays"]["moves"])
+        text = (TOOLS.parent / "src/mods/v82_dreamland_stress.h").read_text()
+        fixture = {name: int(value, 16) for name, value in re.findall(r"(\w+)=(0x[0-9A-F]+)", text)}
+        self.assertEqual([fixture[n] for n in ("ArenaCallback", "GoodMushroom", "BadMushroom",
+                                               "GoodProjectile", "BadProjectile", "OverlayBytes")],
+                         [moves[at] for at in (0x63C, 0x1904, 0x1E30, 0x15EC, 0x1B78, port.CODE_END)])
 
     def test_object_layout_matches_reference(self):
         expected = reference_object_changes(self.intermediate)

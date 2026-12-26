@@ -2,6 +2,7 @@
 import argparse
 import importlib.metadata
 import hashlib
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -25,6 +26,18 @@ def preparer_revision(tools, encoder):
     return digest.hexdigest()
 
 
+def freeze_environment():
+    """On Windows, look for libraries in Python and the system folder only.
+
+    PyInstaller also searches PATH, so any program there (a JDK, for one) could
+    hand the package its own copy of the C runtime that Windows 10 provides."""
+    env = dict(os.environ)
+    if sys.platform == 'win32':
+        system = Path(os.environ['SystemRoot']) / 'System32'
+        env['PATH'] = os.pathsep.join(map(str, (Path(sys.base_prefix), system)))
+    return env
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, required=True)
@@ -36,14 +49,20 @@ def main():
     revision = preparer_revision(tools, args.encoder)
     output = args.output.resolve()
     build = output.parent / 'media-worker-build'
+    if build.exists():  # PyInstaller would reuse the library search of an older run
+        shutil.rmtree(build)
     command = [sys.executable, '-m', 'PyInstaller', '--noconfirm', '--onedir',
                '--windowed', '--name', 'v82-media', '--distpath', str(build / 'dist'),
                '--workpath', str(build / 'work'), '--specpath', str(build),
                '--paths', str(tools), '--paths', str(tools / 'third_party'),
                '--paths', str(tools / 'third_party/combined'),
+               # Never prompts, so line editing is unused; GNU Readline is GPL-3 on Linux.
+               '--exclude-module', 'readline',
                str(tools / 'prepare_launcher_media.py')]
-    subprocess.run(command, check=True)
-    shutil.copytree(build / 'dist/v82-media', output, dirs_exist_ok=True)
+    subprocess.run(command, check=True, env=freeze_environment())
+    if output.exists():  # a library dropped from the bundle must not linger
+        shutil.rmtree(output)
+    shutil.copytree(build / 'dist/v82-media', output)
     shutil.copy2(args.encoder, output / args.encoder.name)
     for name in ('NOTICE.md', 'LICENSE_RECOMPONE', 'LICENSE_PSXAVENC'):
         shutil.copy2(tools / 'third_party' / name, output / name)

@@ -49,12 +49,52 @@ the qualified portable, unprofiled runtime build; packaging does not launch a
 training game. See the framework's
 [release documentation](../psxrecomp-v4/docs/RELEASING_A_TITLE.md).
 
-The small V82 post-stage hook adds its verified conversion worker, notices and
-current native cache from `build-release/cache`, using the shared codegen tag
-and cache selector. Never relabel shards generated for another tag. The bundled
-overlay compiler remains the fallback for code outside the cache. The worker's
-source/encoder/environment revision must match; game/donor media, saves and
-personal settings must not enter a ZIP.
+The small V82 post-stage hook first requires the built program to be the one
+netplay was qualified for (see below), then adds its verified conversion worker
+and notices.
+The worker's source/encoder/environment revision must match; game/donor media,
+saves and personal settings must not enter a ZIP.
+
+### Netplay qualification
+
+The framework starts netplay only when the title names the exact build its
+two-peer runs were made on. `src/mods/v82_host_profile.cpp` pins the execution
+identity, the compiler and the OpenBIOS image, and
+`cmake/v82_build_manifest.cmake` stamps the declared build inputs into the
+program. A moved framework or compiler makes the pin stale, and the packager
+then stops with the differing value; so does
+
+```
+python tools/check_release_config.py --build-dir <build>
+```
+
+To move the pin, first run two peers of the new optimized package in delay and
+rollback mode into a **2 PLAYER > VERSUS** match with different inputs, with no
+differing state digest. Then update the pins and raise `V82_HOST_REVISION`.
+
+### Native overlays
+
+The package build compiles the game's overlay code from your own disc, as
+described by `aot/overlays.json` and the framework's
+[AOT guide](../psxrecomp-v4/docs/AOT_SHARDING.md). No earlier cache, capture or
+playthrough is an input, and the package contains no compiler.
+
+The profile covers `SHELL/SHELL.DLL`: the title, the menus and the movie player.
+The movie player is the one overlay that needs native code to keep full speed.
+Its four addresses are the original 2 MB game and the 8 MB content mods, each at
+boot and after a match. `tools/overlay_profile.py` derives them from the disc
+and explains how. After changing the content menus or the framework, run:
+
+```
+python tools/overlay_profile.py --cue "<complete sequel.cue>" --check
+```
+
+`--write` rebuilds the profile. It holds addresses, sizes, hashes and loader
+words, never module bytes.
+
+The interpreter runs the rest: the arena, vehicle and `LOAD.DLL` modules, whose
+addresses depend on the random opponents, and the menu functions the content
+menus change.
 
 The Windows ZIP and Linux AppImage are written to `dist` with SHA-256
 checksums. Verify each on its target platform and keep one current Windows
@@ -63,7 +103,8 @@ ZIP in the shared delivery folder.
 ## Validation
 
 Run CTest after building. `V82_ORIGINAL_CARS_PACKAGE` selects the original-car
-fixture; `V82_DISC` enables the actual-disc Resident Loading catalog check.
+fixture; `V82_DISC` enables the actual-disc checks of the Resident Loading
+catalog and the overlay profile.
 Distinguish skipped fixtures from passed checks. Actual packaged gameplay,
 save/load and netplay results remain in [PLAYTEST.md](PLAYTEST.md).
 

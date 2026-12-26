@@ -1,3 +1,20 @@
+# v0.4.2 - sound, imported content and speed fixes
+
+- Engine and stage sounds play on both sides again. They had lost their right
+  channel, so they were quiet and came from the left only.
+- Original Vigilante 8 cars have their own engine sound, which stays on and
+  follows the car's speed.
+- The menu's confirm and back sounds play every time.
+- The file picker for the original cars, music and Super Dreamland 64 accepts
+  every listed file type. Editing a manifest is no longer needed.
+- The menus and movies run as native code from the first start, also after a
+  match. The package no longer needs a compiler.
+- PGXP is now under Settings instead of Mods. If you had switched it off, it
+  stays off.
+- The experimental High Frame Rate mod is gone. The shared engine no longer has
+  the interpolation it was built on.
+- Save states from older versions do not load. Memory-card saves do.
+
 # v0.4.1 - shared Windows and Linux packages
 
 - Uses the shared release packager for the Windows ZIP and Linux AppImage.

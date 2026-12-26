@@ -1,0 +1,42 @@
+{
+  "6a572b8bd14eb658adf6dc108858bcd4bcb17ad67933e32070c339350642de76": {
+    "component": "Original release cover art",
+    "upstream": "https://github.com/libretro-thumbnails/Sony_-_PlayStation",
+    "notices": [
+      {
+        "file": "COVER-NOTICE.txt",
+        "sha256": "1188cc2c9ecaf052f99374fdae6c4349d3ecfae2c4e6fa873023c901a889bca7"
+      }
+    ]
+  },
+  "614edec718d01e4715e2d64571c3274cc0592527432e41ea3be5e6ad6429bd17": {
+    "component": "Project screenshot meteor-crater-21x9.png",
+    "upstream": null,
+    "notices": [
+      {
+        "file": "SCREENSHOTS-NOTICE.txt",
+        "sha256": "87ee21aed7fb6d1d9878d5248feecb42ee4070766632c8fc5b26a93a4d03336a"
+      }
+    ]
+  },
+  "a7c9758e335a70e1cd909640088bf615a1cc7cae4b50362aa8f3bdd5a06b8b17": {
+    "component": "Project screenshot netplay-player-one-21x9.png",
+    "upstream": null,
+    "notices": [
+      {
+        "file": "SCREENSHOTS-NOTICE.txt",
+        "sha256": "87ee21aed7fb6d1d9878d5248feecb42ee4070766632c8fc5b26a93a4d03336a"
+      }
+    ]
+  },
+  "dc7b34238f6f74c046d13e37af93aa7242aa60fd1e12c3e60e01621b563965a1": {
+    "component": "Project screenshot netplay-player-two-21x9.png",
+    "upstream": null,
+    "notices": [
+      {
+        "file": "SCREENSHOTS-NOTICE.txt",
+        "sha256": "87ee21aed7fb6d1d9878d5248feecb42ee4070766632c8fc5b26a93a4d03336a"
+      }
+    ]
+  }
+}

@@ -37,6 +37,9 @@ CONTRACT = (
     (0x8001DEA8, 0x8001E05C),
     (0x80052970, 0x80052EA4),
     (0x800535EC, 0x80053780),
+    # F: SpuSetKey's wrapper and the stop of every voice; SpuMalloc's blocks.
+    (0x8001DC0C, 0x8001DC98),
+    (0x80052F9C, 0x80053500),
 )
 EXE_BASE, EXE_HEADER = 0x80010000, 0x800
 
