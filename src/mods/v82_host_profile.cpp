@@ -11,15 +11,21 @@
 #include <cstring>
 
 #if defined(__GNUC__) && !defined(__clang__) && defined(__x86_64__) && \
-    defined(_WIN64) && defined(__MINGW64__) && \
-    __GNUC__ == 15 && __GNUC_MINOR__ == 2 && __GNUC_PATCHLEVEL__ == 0
+    ((defined(_WIN64) && defined(__MINGW64__) && \
+      __GNUC__ == 15 && __GNUC_MINOR__ == 2 && __GNUC_PATCHLEVEL__ == 0) || \
+     (defined(__linux__) && __GNUC__ == 13 && __GNUC_MINOR__ == 3 && __GNUC_PATCHLEVEL__ == 0))
 #define V82_HOST_COMPILER 1
 #else
 #define V82_HOST_COMPILER 0
 #endif
 
+#if defined(__linux__)
+#define V82_HOST_PROFILE "v82.linux64.enhanced.release"
+#define V82_HOST_ABI "linux-gnu-gcc13.3.0"
+#else
 #define V82_HOST_PROFILE "v82.win64.enhanced.release"
 #define V82_HOST_ABI "win64-mingw-gcc15.2.0"
+#endif
 #define V82_HOST_EXECUTION "983d44f8babbc3ca3357dbb342d1690771111c10d6df22eabb9d9f5354954319"
 #define V82_HOST_BIOS_WORDSUM 0xc4daf192u
 #define V82_HOST_REVISION 6

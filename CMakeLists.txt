@@ -67,7 +67,8 @@ if(BUILD_TESTING)
     # Netplay is qualified for the release compiler only; the catalog refuses
     # any other build, so these two tests exist where the release is built.
     if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND
-       WIN32 AND CMAKE_CXX_COMPILER_VERSION VERSION_EQUAL "15.2.0")
+       ((WIN32 AND CMAKE_CXX_COMPILER_VERSION VERSION_EQUAL "15.2.0") OR
+        (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_VERSION VERSION_EQUAL "13.3.0")))
         add_executable(v82-host-profile-test tests/test_host_profile.cpp
             src/mods/v82_host_profile.cpp "${PSXRECOMP_ROOT}/runtime/src/psx_sha256.c"
             "${PSXRECOMP_ROOT}/runtime/src/netplay_host_profile.c")

@@ -43,5 +43,7 @@ assert 'compiler: qualified' in refusal(compiler='99.1.0')
 assert 'not the enhanced GCC one' in refusal(family='Clang')
 assert 'bios: qualified' in refusal(bios='00000002')
 assert 'build manifest' in refusal(carried='')
+assert 'does not accept' in refusal(SOURCE.replace('-gcc' + PINS['compiler'], '-gcc99.1.0'))
+assert {netplay_pins(SOURCE, name)['compiler'] for name in ('win32', 'linux')} == {'15.2.0', '13.3.0'}
 assert 'revision and BIOS' in refusal(SOURCE.replace(f';bios=OPENBIOS:{PINS["bios"]};', ';bios=OPENBIOS:0;'))
 print('Release check refuses every build that would refuse netplay')

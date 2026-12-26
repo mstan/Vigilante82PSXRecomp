@@ -13,6 +13,7 @@ import json
 from pathlib import Path
 import re
 import struct
+import sys
 import tomllib
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -49,16 +50,19 @@ def check():
     print('Player config matches all gameplay, codegen, controller and netplay settings')
 
 
-def netplay_pins(source):
-    """The execution, compiler and BIOS the netplay catalog accepts."""
+def netplay_pins(source, platform=sys.platform):
+    """The execution, compiler and BIOS the netplay catalog accepts on this platform."""
     def one(pattern):
         found = re.findall(pattern, source)
         if len(found) != 1:
             raise SystemExit(f'The netplay catalog must state exactly one {pattern}')
         return found[0]
     pins = dict(execution=one(r'#define V82_HOST_EXECUTION "([0-9a-f]{64})"'),
-                compiler=one(r'#define V82_HOST_ABI "[^"]*gcc([0-9.]+)"'),
+                compiler=one(rf'#define V82_HOST_ABI "{"win64-mingw" if platform == "win32" else "linux-gnu"}-gcc([0-9.]+)"'),
                 bios=one(r'#define V82_HOST_BIOS_WORDSUM 0x([0-9a-f]{8})u'))
+    major, minor, patch = pins['compiler'].split('.')
+    if f'__GNUC__ == {major} && __GNUC_MINOR__ == {minor} && __GNUC_PATCHLEVEL__ == {patch})' not in source:
+        raise SystemExit('The netplay catalog names a compiler that it does not accept')
     revision = one(r'#define V82_HOST_REVISION (\d+)')
     if f'"/v{revision};abi=' not in source or f';bios=OPENBIOS:{pins["bios"]};' not in source:
         raise SystemExit('The netplay policy text does not name its own revision and BIOS')
