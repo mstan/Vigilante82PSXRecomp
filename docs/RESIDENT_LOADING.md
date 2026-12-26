@@ -35,6 +35,12 @@ with a SHA-256 of the loader text 80017F50..80018708 plus each entry word.
 | `800181E0` End | stream closed | CD streams |
 | `80017F50` WholeRead | completed CD DMA of whole stock sectors | other extents |
 
+The bank loader 8001DEA8 stops every voice (`8001DC6C`) before it uploads
+sounds. The disc wait used to come first; without it the menu's confirm sound
+was stopped 24 samples after it began. From a resident stream, a one-shot voice
+of a bank that is still loaded now finishes. Freed banks and held voices
+(engines, loops) stop as before.
+
 Virtual files of Dreamland, the vehicle package and the presentation plugin
 use LBAs outside the disc and are never matched, so those plugins' hooks win
 whatever the plan order. The served-stream record lives in snapshot-backed
@@ -55,5 +61,5 @@ serve (a timing-identical "off" arm with the same event windows).
 `v82-resident` compares the adapter with a transliteration of the original
 loader over 400 randomized Read/ReadByte/Seek sequences (bytes, position,
 sector buffer), snapshot restore, fallback, identity and code-contract
-declines, and WholeRead bounds. `v82-resident-catalog` checks the catalog
+declines, WholeRead bounds, and which voices a bank load stops. `v82-resident-catalog` checks the catalog
 against `V82_DISC` when set.

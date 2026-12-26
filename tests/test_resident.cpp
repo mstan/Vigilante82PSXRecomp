@@ -24,10 +24,11 @@ namespace {
 std::vector<uint8_t> ram(0x800000);
 std::array<uint8_t, 64> mod_memory{};
 std::array<uint8_t, 4> spu_delay_reg{};
+std::array<uint8_t, 384> spu_regs{};
 PSXResidentPack fake;
 bool contract_ok = true, finished = false, fail_prepare = false;
 unsigned dma_writes = 0, host_writes = 0;
-struct GuestCall { uint32_t function, a0; };
+struct GuestCall { uint32_t function, a0, a1; };
 std::vector<GuestCall> guest_calls;
 struct UnchargedCall { uint32_t function, ra, a[4], budget; bool nested_ran_body; };
 std::vector<UnchargedCall> uncharged_calls;
@@ -37,6 +38,7 @@ unsigned load_images = 0;
 struct SpuUpload { uint32_t address, source, bytes; int stop; };
 std::vector<SpuUpload> spu_uploads;
 uint8_t* at(uint32_t a) {
+    if (a >= 0x1F801C00u && a < 0x1F801C00u + spu_regs.size()) return &spu_regs[a - 0x1F801C00u];
     if ((a & 0x1FFFFFFFu) == 0x1F801014u) return spu_delay_reg.data();
     if (a >= 0x9F000000u && a < 0x9F000000u + mod_memory.size()) return &mod_memory[a - 0x9F000000u];
     if ((a & 0x1FFFFFFFu) >= ram.size()) throw std::runtime_error("guest access out of RAM");
@@ -54,8 +56,8 @@ uint32_t psx_mod_read_word(uint32_t a) { uint32_t v; std::memcpy(&v, at(a), 4); 
 void psx_mod_write_word(uint32_t a, uint32_t v) { std::memcpy(at(a), &v, 4); }
 int psx_mod_finish_function(CPUState* c) { c->pc = c->gpr[31]; finished = true; return 1; }
 void psx_mod_counter_add(const char*, uint32_t) {}
-uint32_t psx_mod_call_guest(CPUState*, uint32_t f, uint32_t, uint32_t a0, uint32_t, uint32_t, uint32_t) {
-    guest_calls.push_back({f, a0}); return 0;
+uint32_t psx_mod_call_guest(CPUState*, uint32_t f, uint32_t, uint32_t a0, uint32_t a1, uint32_t, uint32_t) {
+    guest_calls.push_back({f, a0, a1}); return 0;
 }
 // The runtime dispatches the callee, whose generated entry consults the
 // function-entry hooks again: the allocator hook must let that body run.
@@ -597,6 +599,46 @@ int main() try {
     spu_state(0, 0);
     { CPUState c = floor_call(0x80053900u, 0x80101000u, 0x400u);
       require(!hook(SpuWrite, c) && spu_uploads.empty(), "other SpuWrite callers keep the DMA"); }
+
+    // F: a resident bank load stops only what the new sounds replace.
+    const uint32_t Blocks = 0x80130000u, NewBank = 0x1A9D0u;
+    auto block = [&](uint32_t i, uint32_t address, uint32_t bytes) {
+        psx_mod_write_word(Blocks + i * 8, address); psx_mod_write_word(Blocks + i * 8 + 4, bytes);
+    };
+    psx_mod_write_word(SpuBlocks, Blocks);
+    psx_mod_write_word(SpuLastBlock, 3);
+    block(0, 0x1010, 0x199C0);                      // the menu's sounds
+    block(1, NewBank, 0x4000);                      // the bank being loaded
+    block(2, 0x80000000u | 0x1E9D0u, 0x8000);       // freed
+    block(3, 0x40000000u | 0x269D0u, 0x50000);      // the rest
+    for (uint32_t v = 0; v < VoiceCount; ++v) psx_mod_write_half(VoiceStart + v * 16, 0x0200);
+    auto start_at = [](uint32_t v, uint32_t address) { psx_mod_write_half(VoiceStart + v * 16, uint16_t(address >> 3)); };
+    start_at(0, 0x6EF0); start_at(1, 0xFEF0);       // confirm, back: still loaded
+    start_at(2, NewBank); start_at(3, 0x1E9D0); start_at(4, 0x269D0);
+    start_at(5, 0x6EF0); start_at(6, 0x1000);       // held loop; below the heap
+    start_at(7, NewBank - 8); start_at(8, NewBank + 0x3FF8);
+    auto stop_call = [&](uint32_t ra) { CPUState c = floor_call(ra); c.gpr[19] = NewBank; return c; };
+    constexpr uint32_t Held = 1u << 5;
+    psx_mod_write_word(Gp + GpHeldVoices, Held);
+    guest_calls.clear();
+    { CPUState c = stop_call(BankStopReturn);
+      require(!hook(StopVoices, c) && guest_calls.empty(), "a load from the disc stops every voice"); }
+    require(open(Disc), "bank stream");
+    { CPUState c = stop_call(0x800147B4u);
+      require(!hook(StopVoices, c) && guest_calls.empty(), "other stops keep every voice"); }
+    { CPUState c = stop_call(BankStopReturn);
+      require(hook(StopVoices, c) && guest_calls.size() == 1 && guest_calls[0].function == SetKey &&
+                  guest_calls[0].a0 == 0, "key-off by the game's own function");
+      const uint32_t playing = 1u << 0 | 1u << 1 | 1u << 7;
+      require((guest_calls[0].a1 & 0x1FFu) == (0x1FFu & ~playing), "only replaced and held voices stop");
+      require(psx_mod_read_word(Gp + GpHeldVoices) == 0, "no voice stays held"); }
+    psx_mod_write_word(SpuLastBlock, SpuBlockLimit);
+    { CPUState c = stop_call(BankStopReturn);
+      require(!hook(StopVoices, c), "an unknown block list stops every voice"); }
+    psx_mod_write_word(SpuLastBlock, 3);
+    contract_ok = false;
+    { CPUState c = stop_call(BankStopReturn); require(!hook(StopVoices, c), "contract gates F"); }
+    contract_ok = true;
 
     // The code contract and the debug switch gate the shims.
     contract_ok = false;

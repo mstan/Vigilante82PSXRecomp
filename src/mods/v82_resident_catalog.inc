@@ -99,5 +99,7 @@ static const PSXResidentRange kContract[] = {
     {0x8001DEA8u, 0x8001E05Cu},
     {0x80052970u, 0x80052EA4u},
     {0x800535ECu, 0x80053780u},
+    {0x8001DC0Cu, 0x8001DC98u},
+    {0x80052F9Cu, 0x80053500u},
 };
-static constexpr const char* kContractSha256 = "b906ebfec04550da36a8a13cf621d15ac38d51d07254a55a27264a78c11eaff4";
+static constexpr const char* kContractSha256 = "e43127fa243a99af05069e2b0e56d871a7b404a4995057edff9ba24f316d507a";

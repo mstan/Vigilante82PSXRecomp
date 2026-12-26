@@ -1,7 +1,7 @@
 /* SLUS-00868 Resident Loading adapter; contract in v82_resident.h. Guest CD
  * timing, movies, XA and CD audio are untouched: supported loader calls
  * complete from verified resident sectors, everything else runs the game's
- * original loader. The load floor shims (A-E in the header) take the guest
+ * original loader. The load floor shims (A-F in the header) take the guest
  * time out of the arena load's waits and CPU work. */
 #include "v82_resident.h"
 #include "v82_lzss.h"
@@ -30,7 +30,7 @@ const PSXResidentPack* pack = nullptr;
 uint32_t record = 0;      /* guest address of the stream record */
 bool observe = false;     /* debug tools: record loader calls, never serve */
 bool forcing_cd = false;  /* a fallback is starting the original CD stream */
-bool floor_on = true;     /* debug tools: PSX_V82_LOAD_FLOOR=0 turns A-E off */
+bool floor_on = true;     /* debug tools: PSX_V82_LOAD_FLOOR=0 turns A-F off */
 bool in_uncharged = false; /* the allocator's own entry inside its uncharged call */
 /* Pre-decoded textures by (size, first stream bytes): derived blob indexes.
  * Built from the pack alone, so both netplay peers hold the same index. */
@@ -404,6 +404,29 @@ void on_spu_write(CPUState* c, uint32_t) {
     finish(c, size);
 }
 
+/* F: the bank loader's stop of every voice, with no disc wait in front of it. */
+void on_stop_voices(CPUState* c, uint32_t gp) {
+    if (c->gpr[31] != BankStopReturn || !active(gp) || !floor_ok()) return;
+    const uint32_t loading = c->gpr[19], blocks = rd(SpuBlocks), last = rd(SpuLastBlock);
+    if (last >= SpuBlockLimit || !ram_span(blocks, (last + 1u) * 8u)) return;
+    const uint32_t held = rd(gp + GpHeldVoices);
+    uint32_t stop = 0;
+    for (uint32_t v = 0; v < VoiceCount; ++v) {
+        const uint32_t start = uint32_t(psx_mod_read_half(VoiceStart + v * 16u)) << 3;
+        bool loaded = false;
+        for (uint32_t i = 0; i <= last && !loaded; ++i) {
+            const uint32_t address = rd(blocks + i * 8u), bytes = rd(blocks + i * 8u + 4u);
+            loaded = !(address & SpuBlockFlags) && address != loading && start >= address &&
+                     start - address < bytes;
+        }
+        if (!loaded || (held >> v & 1u)) stop |= 1u << v;
+    }
+    psx_mod_call_guest(c, SetKey, c->gpr[31], 0, stop, 0, 0);
+    wr(gp + GpHeldVoices, 0);
+    psx_mod_counter_add("v82.resident.bank_stops", 1);
+    finish(c, 0);  /* the result is never read (8001DF4C reloads v0) */
+}
+
 struct Hook { uint32_t address, word; void (*handler)(CPUState*, uint32_t); };
 constexpr Hook Hooks[] = {
     {WholeRead, 0x27BDFFE8u, on_whole_read}, {Begin, 0x27BDFFE8u, on_begin},
@@ -412,6 +435,7 @@ constexpr Hook Hooks[] = {
     {WipeWait, 0x8F820E98u, on_wipe_wait}, {VSync, 0x3C028006u, on_vsync},
     {RectAlloc, 0x27BDFFC8u, on_rect_alloc}, {Lzss, 0x27BDF390u, on_lzss},
     {SpuWrite, 0x27BDFFE8u, on_spu_write},
+    {StopVoices, 0x27BDFFF8u, on_stop_voices},
 };
 
 void entry(CPUState* c, uint32_t address) {
