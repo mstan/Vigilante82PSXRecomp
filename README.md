@@ -3,7 +3,7 @@
 Vehicular combat on PC, with wide arenas, sharper rendering and two-player
 netplay where **each player gets their own full-screen view**.
 
-**[Download v0.4.0 for Windows](https://github.com/mstan/Vigilante82PSXRecomp/releases/tag/v0.4.0)**
+**[Download the latest version for Windows or Linux](https://github.com/mstan/Vigilante82PSXRecomp/releases/latest)**
 
 Bring your own USA PlayStation disc. No game data is included.
 
@@ -27,7 +27,8 @@ Bring your own USA PlayStation disc. No game data is included.
 
 ## Quick start
 
-1. Extract the entire Windows ZIP and run **Vigilante82PSXRecomp.exe**.
+1. Windows: extract the entire ZIP and run **Vigilante82PSXRecomp.exe**.
+   Linux: make the AppImage executable, then start it.
 2. Select your complete **Vigilante 8: 2nd Offense USA** disc (`SLUS-00868`).
    Offline play supports CUE/BIN and CHD. For netplay, select the complete
    17-track **.cue** and keep every track BIN beside it.
