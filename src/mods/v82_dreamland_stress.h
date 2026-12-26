@@ -5,11 +5,14 @@ namespace dreamland {
 // spawning, homing and cleanup; all mutable fixture state stays in guest RAM.
 bool stress_enabled=false;
 constexpr uint32_t Stress=0x80310800;
+// Routine offsets in the prepared overlay (test_dreamland_overlay.py checks them).
+constexpr uint32_t ArenaCallback=0x658, GoodMushroom=0x19FC, BadMushroom=0x1F68;
+constexpr uint32_t GoodProjectile=0x16A4, BadProjectile=0x1C88, OverlayBytes=0x3400;
 inline void stress_projectiles(CPUState* c) {
     if(!stress_enabled || rd(RecoveryState)!=RecoveryMagic)return;
-    const auto base=rd(RecoveryState+4)-0x63C;
-    if(!recovery_pointer(base,0x3208)||rd(base+0x1904)!=0x27BDFFD8||
-       rd(base+0x1E30)!=0x27BDFFD8)fail("v82.stress.overlay_identity");
+    const auto base=rd(RecoveryState+4)-ArenaCallback;
+    if(!recovery_pointer(base,OverlayBytes)||rd(base+GoodMushroom)!=0x27BDFFD8||
+       rd(base+BadMushroom)!=0x27BDFFD8)fail("v82.stress.overlay_identity");
     const auto tick=rd(Stress)+1;wr(Stress,tick);
     if(tick<120 || tick%32)return;
     // Scan each authored mushroom once. A live model child distinguishes a
@@ -17,7 +20,7 @@ inline void stress_projectiles(CPUState* c) {
     auto cursor=rd(Stress+4);if(!cursor)cursor=0x80400000;
     for(;cursor<0x807FFF00;cursor+=8) {
         const auto callback=rd(cursor);
-        if(callback!=base+0x1904 && callback!=base+0x1E30)continue;
+        if(callback!=base+GoodMushroom && callback!=base+BadMushroom)continue;
         const auto child=rd(cursor+0x10);
         if(!recovery_pointer(child)||rd(child+0x14)!=cursor)continue;
         wr(Stress+4,cursor+8);
@@ -29,7 +32,7 @@ inline void stress_projectiles(CPUState* c) {
         psx_mod_write_half(weapon+6,0xFFFF);
         psx_mod_write_half(weapon+0xC,0xFFFF);
         invoke(c,callback,cursor,3,collision);
-        psx_mod_counter_add(callback==base+0x1904?
+        psx_mod_counter_add(callback==base+GoodMushroom?
                             "v82.stress.good_mushroom":"v82.stress.bad_mushroom",1);
         // The active-object list must contain only proper projectile entries,
         // never an address modified by flag writes into its callback field.
@@ -38,10 +41,10 @@ inline void stress_projectiles(CPUState* c) {
         for(auto node=rd(root);node;node=rd(node)) {
             if(!recovery_pointer(node,12)||++count>4096)fail("v82.stress.object_list");
             const auto object=rd(node+8),entry=rd(object);
-            if((entry>=base+0x15EC&&entry<base+0x1904&&entry!=base+0x15EC)||
-               (entry>=base+0x1B78&&entry<base+0x1E30&&entry!=base+0x1B78))
+            if((entry>=base+GoodProjectile&&entry<base+GoodMushroom&&entry!=base+GoodProjectile)||
+               (entry>=base+BadProjectile&&entry<base+BadMushroom&&entry!=base+BadProjectile))
                 fail("v82.stress.invalid_projectile_callback");
-            if(entry==base+0x15EC||entry==base+0x1B78)
+            if(entry==base+GoodProjectile||entry==base+BadProjectile)
                 psx_mod_counter_add("v82.stress.valid_projectile",1);
         }
         return;

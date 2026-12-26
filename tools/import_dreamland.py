@@ -164,7 +164,7 @@ def compile_overlay(output: Path, recompiler: Path, framework: Path) -> dict:
     if expected - entries:
         raise ValueError(f"Missing compiled entries: {sorted(hex(p) for p in expected - entries)}")
     image = overlay.relocate((output / "package/LEVELS/N64/DREAMLND.DLL").read_bytes(), overlay.LOAD_BASE)
-    calls = [overlay.LOAD_BASE + p for p in range(0x2C0, 0x3208, 4) if overlay.read32(image, p) >> 26 == 3]
+    calls = [overlay.LOAD_BASE + p for p in range(overlay.CODE_START, int(metadata["event_table"], 16), 4) if overlay.read32(image, p) >> 26 == 3]
     missing = [p for p in calls if not any(low <= p < high for low, high in ranges)]
     if missing:
         raise ValueError(f"Missing compiled call sites: {[hex(p) for p in missing]}")

@@ -705,3 +705,21 @@ The fixture is absent from builds with `PSX_NO_DEBUG_TOOLS` and disabled by
 default. This is targeted property/stress coverage, not unrestricted fuzzing
 or proof that every arena event is correct. Owner handoff clears the fixture
 environment variable and stays at 1x; a fresh match is required.
+
+## Dreamland load delays, 2026-12-25
+
+The game closed about a second after Dreamland started. The N64 CPU waits for
+a load, so its compiler reads the register in the very next instruction. The
+PlayStation CPU still sees the old value there. Each routine picks its event
+with `lw v0; jr v0`, so the mushroom's event 7 jumped to the start of its own
+jump table and ran the text behind it. It only shows since the engine models
+the delay for interpreted code (psxrecomp 199fb02c, 2026-11-15); v0.4.1 does
+not have it.
+
+`dreamland_overlay.convert` now ends with `add_load_delays`: 126 nops, one
+after each load whose register was read at once. A load in a delay slot would
+move in front of its jump; Dreamland has none. Branches, jumps, relocations,
+tables and the reported entries follow their instructions. `convert_code` is
+the step before it, with the original offsets. The DLL is now 16084 bytes,
+SHA256 `5704818ae676c47a3f170fdb9c26dea7cdfd8754180b17c3561c645b4efb9b68`.
+The converted menus were checked too and have no such loads.
