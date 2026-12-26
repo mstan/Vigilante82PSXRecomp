@@ -75,6 +75,7 @@ if(BUILD_TESTING)
         target_include_directories(v82-host-profile-test PRIVATE "${PSXRECOMP_ROOT}/runtime/include")
         target_compile_definitions(v82-host-profile-test PRIVATE PSX_NO_DEBUG_TOOLS=1 PSX_PGXP=1
             "PSX_EXECUTION_PROFILE_CONFIG=\"${CMAKE_CURRENT_BINARY_DIR}/psx_execution/psx-runtime/profile.h\"")
+        target_link_libraries(v82-host-profile-test PRIVATE recomp-mod-core::hash)
         target_compile_options(v82-host-profile-test PRIVATE -UNDEBUG)
         add_test(NAME v82-host-profile COMMAND v82-host-profile-test)
         add_test(NAME v82-netplay-build COMMAND "${Python3_EXECUTABLE}"
