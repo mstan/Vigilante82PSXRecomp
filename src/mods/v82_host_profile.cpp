@@ -26,10 +26,10 @@
 #define V82_HOST_PROFILE "v82.win64.enhanced.release"
 #define V82_HOST_ABI "win64-mingw-gcc15.2.0"
 #endif
-#define V82_HOST_EXECUTION "983d44f8babbc3ca3357dbb342d1690771111c10d6df22eabb9d9f5354954319"
+#define V82_HOST_EXECUTION "439cff328997f788ab1833458b48d09bc5b281d427bfaf1d34ccc51ba96bb368"
 #define V82_HOST_BIOS_WORDSUM 0xc4daf192u
-#define V82_HOST_REVISION 6
-#define V82_HOST_POLICY V82_HOST_PROFILE "/v6;abi=" V82_HOST_ABI ";execution=" V82_HOST_EXECUTION ";kernel=host-native-v1;cpu=x64-portable-known;fp=2;bios=OPENBIOS:c4daf192;overlays=interpreted-sealed;manifest=sha256-v1;artifact=exact;seats=2;mode=delay-or-rollback;renderer=opengl-dual-raster;texture-banks=off;aspect=0-2;loading=0-1;pgxp=compiled;observer=off;debug=off;route=normal"
+#define V82_HOST_REVISION 7
+#define V82_HOST_POLICY V82_HOST_PROFILE "/v7;abi=" V82_HOST_ABI ";execution=" V82_HOST_EXECUTION ";kernel=host-native-v1;cpu=x64-portable-known;fp=2;bios=OPENBIOS:c4daf192;overlays=interpreted-sealed;manifest=sha256-v1;artifact=exact;seats=2;mode=delay-or-rollback;renderer=opengl-dual-raster;texture-banks=off;aspect=0-2;loading=0-1;pgxp=compiled;observer=off;debug=off;route=normal"
 
 static bool valid_sha(const char *s) {
     if (!s || std::strlen(s) != 64) return false;

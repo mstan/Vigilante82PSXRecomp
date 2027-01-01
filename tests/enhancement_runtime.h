@@ -13,6 +13,11 @@ static uint32_t display_width=320, aspect_n=0, adaptive_n=0;
 static int live_margin=0;
 static int netplay_active=0, netplay_wide_width=0;
 static PSXModWorldScenePredicate world_callback=nullptr;
+// Hooks by plugin. Filled while static objects are still being made.
+struct Hook{std::string plugin;uint32_t pc,word;PSXModFunctionEntryCallback run;};
+static std::vector<Hook>& hooks(){static std::vector<Hook> v;return v;}
+struct VBlankHook{std::string plugin;PSXModVBlankCallback run;};
+static std::vector<VBlankHook>& vblank_hooks(){static std::vector<VBlankHook> v;return v;}
 static void check(bool ok,const char* message){if(!ok)throw std::runtime_error(message);}
 extern "C" {
 int psx_netplay_active(){return netplay_active;}
@@ -25,9 +30,10 @@ void psx_mod_write_word(uint32_t p,uint32_t v){for(unsigned i=0;i<4;++i)psx_mod_
 void psx_mod_counter_add(const char*,uint32_t){}
 int psx_mod_finish_function(CPUState* c){c->pc=c->gpr[31];return 1;}
 int psx_mod_register_activation_plugin(const char*,PSXModActivationCallback){return 1;}
-int psx_mod_register_vblank_plugin(const char*,PSXModVBlankCallback){return 1;}
-int psx_mod_register_function_entry_plugin(const char*,uint32_t,PSXModFunctionEntryCallback){return 1;}
-int psx_mod_register_instruction_plugin(const char*,uint32_t,uint32_t,PSXModFunctionEntryCallback){return 1;}
+int psx_mod_register_session_reset_plugin(const char*,PSXModActivationCallback){return 1;}
+int psx_mod_register_vblank_plugin(const char* id,PSXModVBlankCallback f){vblank_hooks().push_back({id,f});return 1;}
+int psx_mod_register_function_entry_plugin(const char* id,uint32_t pc,PSXModFunctionEntryCallback f){hooks().push_back({id,pc,0,f});return 1;}
+int psx_mod_register_instruction_plugin(const char* id,uint32_t pc,uint32_t word,PSXModFunctionEntryCallback f){hooks().push_back({id,pc,word,f});return 1;}
 int psx_mod_option_value(const char*,const char*,const char*,char* p,uint32_t n){if(option.size()>=n)return 0;std::strcpy(p,option.c_str());return 1;}
 int psx_mod_set_main_ram_8mb(int){return 1;}
 int32_t psx_mod_widescreen_x_margin(){return live_margin;}

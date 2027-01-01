@@ -1,0 +1,24 @@
+format_version = 5
+id = "v82.enhancement.draw-distance"
+version = "1.0.0"
+name = "Longer draw distance"
+author = "mstan"
+description = "Shows terrain, roads and arena objects much farther away, so they no longer appear in front of you."
+resolver = "declarative"
+save_compatibility = "isolated"
+
+# Netplay: the feature is part of the mod plan, so both players have the same
+# distance. It works with Widescreen on or off.
+[[target]]
+game_id = "SLUS-00868"
+
+[[feature]]
+id = "draw-distance"
+name = "Longer draw distance"
+description = "Shows terrain, roads and arena objects much farther away, so they no longer appear in front of you."
+group = "Display"
+default_enabled = true
+
+[[plugin]]
+feature = "draw-distance"
+id = "v82.draw-distance"
