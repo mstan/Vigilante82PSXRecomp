@@ -1,8 +1,8 @@
 # Unreleased
 
 - Terrain, roads and arena objects are drawn much farther away, so they no
-  longer appear in front of you. **Draw Distance** under Mods, Widescreen can
-  restore the original distances.
+  longer appear in front of you. This is a new mod, **Longer draw distance**,
+  on by default. Untick it for the original distances.
 - Roads are no longer cut off at the sides of a wide view.
 - Ground and objects at the far sides of a wide view are no longer missing or
   out of place.

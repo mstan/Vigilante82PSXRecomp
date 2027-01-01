@@ -42,23 +42,6 @@ label = "21:9"
 value = "32:9"
 label = "32:9"
 
-[[option]]
-feature = "widescreen"
-id = "distance"
-label = "Draw Distance"
-description = "Far shows terrain, roads and arena objects almost twice as far away, so they no longer appear in front of you. Original keeps the PlayStation distances."
-group = "Display"
-type = "choice"
-default = "Far"
-
-[[option.choice]]
-value = "Far"
-label = "Far"
-
-[[option.choice]]
-value = "Original"
-label = "Original"
-
 [[plugin]]
 feature = "widescreen"
 id = "v82.widescreen"

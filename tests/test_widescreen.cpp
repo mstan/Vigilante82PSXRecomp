@@ -62,18 +62,62 @@ static void check_cell(CPUState* c,uint32_t pc){
     check(rd(0x1F800098)==(half==2?0x00800040u:0x01000080u),"detail depths follow the scale");
     check(int32_t(c->gte_ctrl[27])==(half==2?-15360:-30720),"fog follows the scale");
 }
+// Every combination of the two mods and a match: each hook runs once if a mod
+// that needs it is on, and not at all otherwise.
+static void test_owners(){
+    CPUState c{};c.gpr[28]=GP;c.gpr[31]=0x80010000;
+    display_width=320;wr(GP+0xEDC,320);
+    const auto runs=[](PSXModFunctionEntryCallback f){
+        if(f==run_instruction<wide_leads> || f==run_entry<wide_leads>)return wide_leads();
+        if(f==run_instruction<far_leads> || f==run_entry<far_leads>)return far_leads();
+        if(f==run_instruction<net_leads> || f==run_entry<net_leads>)return net_leads();
+        if(f==run_instruction<net_wide> || f==run_entry<net_wide>)return net_wide();
+        check(f==run_instruction<extended> || f==run_entry<extended>,"every hook has a known owner");return extended();
+    };
+    for(unsigned on=0;on<16;++on){
+        const bool wide=on&1,far_view=on&2,match=on&4,far_first=on&8;
+        reset();netplay_active=match;option="21:9";aspect_n=0;
+        start_scene();if(far_first && far_view)activate_far();if(wide)activate_wide();if(!far_first && far_view)activate_far();
+        check(enabled==wide && extended()==far_view && reach==(far_view?120:80),"each mod sets only its own part");
+        check((aspect_n!=0)==wide && (margin()!=0)==wide,"the distance alone keeps the 4:3 view");
+        const auto active=[&](const std::string& plugin){return plugin==NetView || (plugin==Widescreen && wide) || (plugin==Distance && far_view);};
+        const auto count=[&](uint32_t pc,uint32_t word){
+            unsigned n=0;for(const auto& h:hooks())n+=h.pc==pc && h.word==word && active(h.plugin) && runs(h.run);return n;
+        };
+        const auto wanted=[&](Use use){return unsigned(use==Wide?wide || match:use==Far?far_view:wide || far_view || match);};
+        for(const auto& s:instructions)check(count(s.pc,s.word)==wanted(s.use),"an instruction hook runs once where it is needed");
+        for(const auto& s:functions)check(count(s.pc,0)==wanted(s.use),"a function hook runs once where it is needed");
+        const auto before=rd(scene+Clock);for(const auto& h:vblank_hooks())if(active(h.plugin))h.run();
+        check(rd(scene+Clock)-before==wanted(Both),"the scene clock counts each VBlank once");
+        // Through the registered hooks, as the engine runs them.
+        const auto run=[&](uint32_t pc){for(const auto& h:hooks())if(h.pc==pc && active(h.plugin))h.run(&c,pc);};
+        run(0x8001C134);check(world()==int(wanted(Both)),"any of them finds the battle");
+        c.gpr[2]=80;run(0x8001C190);check(c.gpr[2]==(far_view?120u:80u),"only the distance mod moves the end of the terrain");
+        c.gpr[2]=320;run(0x8001C250);check((c.gpr[2]!=320)==wide,"only Widescreen widens the picture");
+    }
+    reset();netplay_active=0;option="Fit";
+}
 static void test_distance(){
     display_width=320;
     CPUState c{};c.gpr[28]=GP;c.gpr[31]=0x80010000;
-    const auto start=[&](const char* view,const char* distance){
-        option=view;distance_option=distance;activate();wr(GP+0xEDC,320);entry(&c,0x8001C134);
+    const auto start=[&](const char* view,bool far_view){ // no view: Widescreen off
+        reset();if(view){option=view;activate_wide();}if(far_view)activate_far();wr(GP+0xEDC,320);entry(&c,0x8001C134);
     };
     const auto at=[&](uint32_t pc,unsigned number,uint32_t value){c.gpr[number]=value;instruction(&c,pc);return c.gpr[number];};
-    start("21:9","Original");vblank();
-    check(at(0x8001C190,2,80)==80 && at(0x8001C198,2,40)==40,"Original keeps terrain and fog");
+    start("21:9",false);vblank();
+    check(at(0x8001C190,2,80)==80 && at(0x8001C198,2,40)==40,"Widescreen alone keeps terrain and fog");
     c.gpr[17]=0x80050000;wr(0x80050058,0x8000);wr(0x80050068,0);c.gpr[3]=70<<16;
-    check(at(0x8002DA40,2,0x3FFFFF)==0x3FFFFF && at(0x8002DBB8,2,1)==1,"Original keeps object distances");
-    start("21:9","Far");vblank();
+    check(at(0x8002DA40,2,0x3FFFFF)==0x3FFFFF && at(0x8002DBB8,2,1)==1,"Widescreen alone keeps object distances");
+    start(nullptr,true);vblank();
+    check(at(0x8001C190,2,80)==FarReach && at(0x8001C250,2,320)==320 && at(0x8002E024,3,320)==320,"4:3 sees farther, not wider");
+    for(unsigned parity=0;parity<2;++parity){
+        wr(GP+0x20,parity);wr(GP+0x610,0x80074A68+(parity<<17)+64);entry(&c,0x8001C134);
+        check(rd(GP+0x610)==Pool+parity*PoolBytes+64 && at(0x80014BBC,2,0)==Pool+parity*PoolBytes &&
+            at(0x80014BD8,3,0)==Pool+(parity+1)*PoolBytes,"4:3 with the long view has the large packet arenas");
+    }
+    sky_tags.clear();hud_tags.clear();entry(&c,0x8001C910);instruction(&c,0x8001CE14);entry(&c,0x80037A00);entry(&c,0x8003827C);
+    check(sky_tags.empty() && hud_tags.empty(),"4:3 leaves sky and HUD alone");
+    start("21:9",true);vblank();
     check(at(0x8001C190,2,80)==FarReach && at(0x8001C198,2,40)==FarReach/2,"terrain and fog end farther away");
     wr(GP+0xDB4,FarReach);
     for(int cells:{10,64,70,119}){c.gpr[3]=cells<<16;check(int32_t(at(0x8002DA40,2,0x3FFFFF))>=(cells<<16),"object drawn up to the end of the terrain");}
@@ -95,7 +139,7 @@ static void test_distance(){
     vblank();vblank();check(!world(),"and ends on the same frame");
 
     // Terrain: every cell the widest view can ask for, all around the camera.
-    start("32:9","Far");wr(GP+0xDB4,FarReach);wr(GP+0x20,0);wr(0x1F800088,0);wr(0x1F800098,0x01000080);
+    start("32:9",true);wr(GP+0xDB4,FarReach);wr(GP+0x20,0);wr(0x1F800088,0);wr(0x1F800098,0x01000080);
     for(unsigned i=0;i<1024;++i)wr(0x800B93F0+0x80+4*i,0x80600000); // flat ground at height 0
     dispatched=check_cell;unsigned asked=0,kept=0;
     for(int degrees=0;degrees<360;degrees+=15){
@@ -123,8 +167,8 @@ static void test_distance(){
         for(auto x=r->gpr[4];x<r->gpr[5];x+=4){auto& s=seen[x/4];twice+=s;s=true;}
     };
     unsigned charged=0,all=0;
-    for(const char* wide:{"16:9","32:9"})for(int degrees=0;degrees<360;degrees+=15){
-        start(wide,"Far");wr(GP+0xDB4,FarReach);turn_camera(c,degrees);
+    for(const char* wide:{static_cast<const char*>(nullptr),"16:9","32:9"})for(int degrees=0;degrees<360;degrees+=15){
+        start(wide,true);wr(GP+0xDB4,FarReach);turn_camera(c,degrees);
         for(int cz=-120;cz<=120;cz+=12){
             std::fill(std::begin(seen),std::end(seen),false);const int left=900,right=1100;
             c.gpr[4]=left;c.gpr[5]=right;c.gpr[6]=uint32_t(1000+cz);entry(&c,0x8001BE68);
@@ -138,9 +182,9 @@ static void test_distance(){
         }
     }
     check(!twice && charged*2<all,"no ground cell is drawn twice, and most far ones are free");
-    start("21:9","Original");free_calls=0;c.gpr[4]=900;c.gpr[5]=1100;c.gpr[6]=1000;entry(&c,0x8001BE68);
-    check(!free_calls && c.gpr[4]==884 && c.gpr[5]==1116,"Original leaves the rows to the game");
-    start("32:9","Far");wr(GP+0xDB4,FarReach);
+    start("21:9",false);free_calls=0;c.gpr[4]=900;c.gpr[5]=1100;c.gpr[6]=1000;entry(&c,0x8001BE68);
+    check(!free_calls && c.gpr[4]==884 && c.gpr[5]==1116,"Widescreen alone leaves the rows to the game");
+    start("32:9",true);wr(GP+0xDB4,FarReach);
     dispatched=nullptr;
 
     // Models of every scale the game uses, out to the corner of the widest view.
@@ -200,13 +244,13 @@ static void test_distance(){
     wr(0x80050700,uint32_t(-200*65536));c.gpr[4]=0x80050700;c.gpr[5]=1<<16;
     entry(&c,0x8002E22C);check(at(0x8002E2E0,3,1)==0,"far object outside the view is not");
 
-    // A match without the Widescreen mod must not inherit this player's last choice.
-    reset();check(!enabled && reach==OriginalReach && !scene,"session reset forgets view and distance");
+    // A match without these mods must not inherit this player's last choice.
+    reset();check(!enabled && reach==OriginalReach && !cull_margin && !scene,"session reset forgets view and distance");
     check(start_scene() && !extended(),"such a match has the original distances");
-    option="Fit";distance_option="Original";
+    option="Fit";
 }
 int main(){
-    activate();check(aspect_n==16&&adaptive_n==32,"Fit is capped at 32:9");
+    activate_wide();check(aspect_n==16&&adaptive_n==32,"Fit is capped at 32:9");
     for(auto s:functions)wr(s.pc,s.word);
     wr(GP+0xEDC,320);
     CPUState c{};c.gpr[28]=GP;c.gpr[31]=0x80010000;
@@ -492,4 +536,5 @@ int main(){
     instruction(&c,0x80014BBC);instruction(&c,0x80014BD8);
     check(c.gpr[2]==0x80074A68&&c.gpr[3]==0x80094A68,"menus retain native packet arenas");
     test_distance();
+    test_owners();
 }

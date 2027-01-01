@@ -10,10 +10,11 @@
 #include <cstring>
 #include <cstdint>
 #include <iterator>
-#include <string>
 
 namespace {
-constexpr const char* Plugin="v82.widescreen";
+// Two mods share this renderer, each of use without the other: Widescreen, and
+// Longer draw distance. The third plugin is the fixed view of a netplay match.
+constexpr const char *Widescreen="v82.widescreen",*Distance="v82.draw-distance",*NetView="v82.netplay-view";
 constexpr uint32_t GP=0x8006A7F0, Pool=0x80200000, PoolBytes=0x80000;
 // 80200000..802FFFFF is reserved for the two packet arenas. Combined content
 // metadata begins at80300000; its heap begins at80400000. Both features opt in
@@ -69,7 +70,7 @@ uint32_t rd(uint32_t p){return psx_mod_read_word(p);}
 void wr(uint32_t p,uint32_t v){psx_mod_write_word(p,v);}
 // The committed option, not the host window, determines guest geometry. Peers
 // using Fit may have different monitors; both generate the same 32:9 scene.
-bool renderer_enabled(){return enabled || psx_netplay_active();}
+bool renderer_enabled(){return enabled || extended() || psx_netplay_active();}
 int viewport_width(){return int(rd(GP+0xEDC));}
 bool battle_view(){const int w=viewport_width();return psx_mod_display_width()==320 && (w==320 || (w==160 && gpu_ws_netplay_local_viewport_width()>160));}
 int margin(){
@@ -170,7 +171,10 @@ void tag_chain(uint32_t slot,uint32_t stop,bool sky,bool left_hud=false){
     }
     psx_mod_counter_add(sky?"v82.ws.sky_tagged":"v82.ws.hud_tagged",count);
 }
-struct Site{uint32_t pc,word;};
+// Which of the two mods needs a hook. One that both need runs once: for
+// Widescreen where that is on, else for Longer draw distance.
+enum Use:uint8_t{Wide=1,Far=2,Both=Wide|Far};
+struct Site{uint32_t pc,word;Use use=Wide;};
 constexpr Site instructions[]={
     {0x80015FB0,0x4891F000}, // base-water viewport loads retired
     {0x8001665C,0x03E00008}, // completed base-water packet interval
@@ -198,37 +202,37 @@ constexpr Site instructions[]={
 
     {0x8001C250,0x00021FC2}, // terrain width was loaded into v0
     {0x8001C304,0x2A220004}, // corner transformed; repair signed-halfword overflow
-    {0x8001C414,0x0062001A}, // ground outline: edge cut at the lowest height
-    {0x8001C450,0x0062001A},
-    {0x8001C4C8,0x0062001A}, // edge cut at the greatest height
-    {0x8001C504,0x0062001A},
-    {0x8001C620,0x00901023}, // angular-sort determinant
-    {0x8001C76C,0x0083102A}, // convex-hull product comparison
-    {0x8001C050,0x0044001A}, // ground row: left and right end on the outline
-    {0x8001C078,0x0062001A},
-    {0x8002E2E0,0x03E00008}, // native whole-object visibility result
+    {0x8001C414,0x0062001A,Both}, // ground outline: edge cut at the lowest height
+    {0x8001C450,0x0062001A,Both},
+    {0x8001C4C8,0x0062001A,Both}, // edge cut at the greatest height
+    {0x8001C504,0x0062001A,Both},
+    {0x8001C620,0x00901023,Both}, // angular-sort determinant
+    {0x8001C76C,0x0083102A,Both}, // convex-hull product comparison
+    {0x8001C050,0x0044001A,Both}, // ground row: left and right end on the outline
+    {0x8001C078,0x0062001A,Both},
+    {0x8002E2E0,0x03E00008,Both}, // native whole-object visibility result
     {0x8002E024,0x00031823}, // object width was loaded into v1
     {0x80029320,0x1D000006}, // terrain left screen test; coordinate copies only
     {0x80029338,0x05600077}, // final left vertex, after its pending load retires
     {0x80029344,0x0101402A}, // terrain right screen test
-    {0x80014B60,0x00711823}, // packet usage relative to original arena
-    {0x80014BBC,0xAF820610}, // new packet cursor
-    {0x80014BD8,0xAF830CDC}, // new packet limit
+    {0x80014B60,0x00711823,Both}, // packet usage relative to original arena
+    {0x80014BBC,0xAF820610,Both}, // new packet cursor
+    {0x80014BD8,0xAF830CDC,Both}, // new packet limit
     {0x8001CE14,0x03E00008}, // finished sky packets
 
-    {0x8004FC80,0x28820140}, // road strip right bound: the original tests a fixed 320
+    {0x8004FC80,0x28820140,Both}, // road strip right bound: the original tests a fixed 320
     {0x8004FC98,0x046000D1}, // road strip left bound
-    {0x800503DC,0x28820140}, // the same two bounds in the untextured-edge road drawer
+    {0x800503DC,0x28820140,Both}, // the same two bounds in the untextured-edge road drawer
     {0x800503F4,0x046000A3},
-    {0x8001C190,0xA7820DB4}, // terrain and fog end, in cells, one or two players
-    {0x8001C198,0xA7820DB6}, // fog start
-    {0x8002DA40,0x0043102A}, // map object farther than 64 cells
-    {0x8002DBB8,0x10400009}, // map object past its own full-model distance
-    {0x80050B98,0x0262102A}, // road farther than 32 cells
-    {0x80050BC8,0x48C42800}, // road position, about to be loaded into the GTE
-    {0x80050BDC,0x02408821}, // road strip finished or skipped
-    {0x80050824,0x0043102A}, // road junction farther than 32 cells
-    {0x80022124,0x01684007}, // model position, before the shift to the model's own scale
+    {0x8001C190,0xA7820DB4,Far}, // terrain and fog end, in cells, one or two players
+    {0x8001C198,0xA7820DB6,Far}, // fog start
+    {0x8002DA40,0x0043102A,Far}, // map object farther than 64 cells
+    {0x8002DBB8,0x10400009,Far}, // map object past its own full-model distance
+    {0x80050B98,0x0262102A,Far}, // road farther than 32 cells
+    {0x80050BC8,0x48C42800,Far}, // road position, about to be loaded into the GTE
+    {0x80050BDC,0x02408821,Far}, // road strip finished or skipped
+    {0x80050824,0x0043102A,Far}, // road junction farther than 32 cells
+    {0x80022124,0x01684007,Both}, // model position, before the shift to the model's own scale
 };
 // Four native subdivision emitters, each with a 3D and a screen-space walker.
 // Their root objects already passed the widened frustum. The walkers must also
@@ -642,9 +646,9 @@ void instruction(CPUState* c,uint32_t pc){
 }
 constexpr Site functions[]={
     {0x80016664,0x27BDFF38},
-    {0x8001C134,0x3C011F80},{0x8001BE68,0x27BDFFF0},{0x800288E0,0x23BDFFF0},
-    {0x8002E22C,0x00A03021},
-    {0x80021F70,0x90990000},{0x8004F804,0x3C011F80}, // model and road strip
+    {0x8001C134,0x3C011F80,Both},{0x8001BE68,0x27BDFFF0,Both},{0x800288E0,0x23BDFFF0,Both},
+    {0x8002E22C,0x00A03021,Both},
+    {0x80021F70,0x90990000,Far},{0x8004F804,0x3C011F80,Far}, // model and road strip
     {0x8001C910,0x27BDFFA8},{0x80037A00,0x27BDFFB8},{0x8003827C,0x27BDFFE8},
 };
 void entry(CPUState* c,uint32_t pc){
@@ -725,43 +729,57 @@ void entry(CPUState* c,uint32_t pc){
         hud_slot=0;
     }
 }
-// Also runs for a plan without this mod, so nothing of an earlier session
-// reaches a match in which the other player never had it.
+// Runs before every plan, also one without these mods, so nothing of an
+// earlier session reaches a match in which the other player never had them.
 void reset(){
-    enabled=false;reach=OriginalReach;scene=0;
+    enabled=false;reach=OriginalReach;cull_margin=0;scene=0;
     sky_slot=hud_slot=hud_mode=0;water_base_start=0;water_base_margin=0;water_grid={};
     drawing_far=drawing_row=false;
 }
 bool start_scene(){
+    if(scene)return true;
     if(!psx_mod_set_main_ram_8mb(1) || !(scene=psx_mod_alloc_guest_memory(SceneBytes,4)))return false;
     psx_mod_set_world_scene_predicate(world);return true;
 }
-void activate(){
-    reset();
+void activate_wide(){
     if(!start_scene())return;
-    const auto option=[](const char* id,const char* other){
-        char value[16]="";
-        return std::string(psx_mod_option_value("v82.enhancement.widescreen","widescreen",id,value,sizeof(value))?value:other);
-    };
-    const auto view=option("aspect","Fit");
-    const unsigned n=view=="32:9"?32:view=="21:9"?21:16;
-    cull_margin=view=="Fit"?267:(240*n/9-320+1)/2;
+    char view[16]="Fit";
+    if(!psx_mod_option_value("v82.enhancement.widescreen","widescreen","aspect",view,sizeof(view)))std::strcpy(view,"Fit");
+    const unsigned n=!std::strcmp(view,"32:9")?32:!std::strcmp(view,"21:9")?21:16;
+    cull_margin=!std::strcmp(view,"Fit")?267:(240*n/9-320+1)/2;
     psx_mod_set_fixed_display_aspect(n,9);
-    if(view=="Fit")psx_mod_set_adaptive_display_aspect(32,9);
-    reach=option("distance","Far")=="Original"?OriginalReach:FarReach;
+    if(!std::strcmp(view,"Fit"))psx_mod_set_adaptive_display_aspect(32,9);
     enabled=true;
 }
+void activate_far(){if(start_scene())reach=FarReach;}
+// The mod that runs the hooks both need, and keeps the scene clock.
+bool wide_leads(){return enabled;}
+bool far_leads(){return !enabled && extended();}
+bool net_leads(){return !enabled && !extended() && psx_netplay_active();}
+template<bool (*Runs)()> void run_instruction(CPUState* c,uint32_t pc){if(Runs())instruction(c,pc);}
+template<bool (*Runs)()> void run_entry(CPUState* c,uint32_t pc){if(Runs())entry(c,pc);}
+template<bool (*Runs)()> void run_vblank(){if(Runs())vblank();}
+template<bool (*Runs)()> void register_hooks(const char* plugin,Use use){
+    for(const auto& s:instructions)if(s.use==use)psx_mod_register_instruction_plugin(plugin,s.pc,s.word,run_instruction<Runs>);
+    for(const auto& s:functions)if(s.use==use)psx_mod_register_function_entry_plugin(plugin,s.pc,run_entry<Runs>);
+}
+bool net_wide(){return !enabled && psx_netplay_active();}
 PSX_MOD_CONSTRUCTOR(register_widescreen){
-    psx_mod_register_session_reset_plugin(Plugin,reset);
-    psx_mod_register_activation_plugin(Plugin,activate);psx_mod_register_vblank_plugin(Plugin,vblank);
-    for(const auto& s:instructions)psx_mod_register_instruction_plugin(Plugin,s.pc,s.word,instruction);
-    for(const auto& s:functions)psx_mod_register_function_entry_plugin(Plugin,s.pc,entry);
+    psx_mod_register_session_reset_plugin(Widescreen,reset);
+    psx_mod_register_activation_plugin(Widescreen,activate_wide);
+    psx_mod_register_vblank_plugin(Widescreen,run_vblank<wide_leads>);
+    register_hooks<wide_leads>(Widescreen,Wide);
+    register_hooks<wide_leads>(Widescreen,Both);
+
+    psx_mod_register_activation_plugin(Distance,activate_far);
+    psx_mod_register_vblank_plugin(Distance,run_vblank<far_leads>);
+    register_hooks<extended>(Distance,Far);
+    register_hooks<far_leads>(Distance,Both);
+
     // The fixed netplay renderer must also work when offline widescreen is off.
-    // It then keeps the original distances: the option belongs to Widescreen.
-    constexpr const char* net="v82.netplay-view";
-    psx_mod_register_activation_plugin(net,[]{if(!scene)start_scene();});
-    psx_mod_register_vblank_plugin(net,[]{if(!enabled && psx_netplay_active())vblank();});
-    for(const auto& s:instructions)psx_mod_register_instruction_plugin(net,s.pc,s.word,[](CPUState* c,uint32_t pc){if(!enabled && psx_netplay_active())instruction(c,pc);});
-    for(const auto& s:functions)psx_mod_register_function_entry_plugin(net,s.pc,[](CPUState* c,uint32_t pc){if(!enabled && psx_netplay_active())entry(c,pc);});
+    psx_mod_register_activation_plugin(NetView,[]{start_scene();});
+    psx_mod_register_vblank_plugin(NetView,run_vblank<net_leads>);
+    register_hooks<net_wide>(NetView,Wide);
+    register_hooks<net_leads>(NetView,Both);
 }
 }
