@@ -1,11 +1,209 @@
 #include "enhancement_runtime.h"
 #include "../src/mods/v82_widescreen_plugin.cpp"
+#include <cmath>
+#include <cstdlib>
 static std::vector<std::pair<uint32_t,int>> hud_tags;
 static std::vector<uint32_t> sky_tags;
 extern "C" {
-void psx_dispatch_call(CPUState*,uint32_t,uint32_t){throw std::runtime_error("unexpected guest call in widescreen unit test");}
+uint32_t psx_mod_alloc_guest_memory(uint32_t size,uint32_t){for(unsigned i=0;i<size;++i)psx_mod_write_byte(0x80700000+i,0);return 0x80700000;}
+static void (*dispatched)(CPUState*,uint32_t)=nullptr;
+static unsigned free_calls=0;
+struct Registers{ // as the engine does around a guest call
+    uint32_t* at;uint32_t kept[32];
+    explicit Registers(uint32_t* r):at(r){std::copy_n(r,32,kept);}
+    ~Registers(){std::copy_n(kept,32,at);}
+};
+uint32_t psx_mod_call_guest(CPUState* c,uint32_t pc,uint32_t,uint32_t a0,uint32_t a1,uint32_t a2,uint32_t a3){
+    const Registers saved(c->gpr);c->gpr[4]=a0;c->gpr[5]=a1;c->gpr[6]=a2;c->gpr[7]=a3;
+    check(dispatched!=nullptr,"unexpected guest call");dispatched(c,pc);return 0x1234;
+}
+uint32_t psx_mod_call_guest_uncharged(CPUState* c,uint32_t pc,uint32_t,uint32_t a0,uint32_t a1,uint32_t a2,uint32_t a3,uint32_t,int*){
+    const Registers saved(c->gpr);c->gpr[4]=a0;c->gpr[5]=a1;c->gpr[6]=a2;c->gpr[7]=a3;
+    ++free_calls;entry(c,pc);check(dispatched!=nullptr,"unexpected free guest call");dispatched(c,pc);return 0x1234;
+}
+void psx_dispatch_call(CPUState* c,uint32_t pc,uint32_t){check(dispatched!=nullptr,"unexpected guest call in widescreen unit test");dispatched(c,pc);}
 void gpu_ws_tag_hud_prim(uint32_t p,int edge){hud_tags.emplace_back(p,edge);}
 void gpu_ws_tag_background_prim(uint32_t p){sky_tags.push_back(p);}
+}
+// What the GTE makes of a point: sideways place on screen, and depth.
+struct Seen{double x,y;int64_t depth;bool fits;};
+static Seen project(const CPUState& c,const int64_t (&v)[3]){
+    int64_t p[3];
+    for(unsigned row=0;row<3;++row){
+        p[row]=int64_t(int32_t(c.gte_ctrl[5+row]))*4096;
+        for(unsigned col=0;col<3;++col){const auto n=row*3+col;p[row]+=int16_t(c.gte_ctrl[n/2]>>(16*(n&1)))*v[col];}
+        p[row]>>=12;
+    }
+    const auto fits=[](int64_t n){return n>=-32768 && n<=32767;};
+    return {256.0*p[0]/p[2],256.0*p[1]/p[2],p[2],fits(p[0]) && fits(p[1]) && p[2]>0 && p[2]<=65535};
+}
+static void turn_camera(CPUState& c,double degrees){
+    const double a=degrees*3.14159265358979/180;
+    const auto s=uint16_t(int16_t(std::lround(4096*std::sin(a)))),k=uint16_t(int16_t(std::lround(4096*std::cos(a))));
+    c.gte_ctrl[0]=k;c.gte_ctrl[1]=uint32_t(uint16_t(-int16_t(s)));c.gte_ctrl[2]=4096;c.gte_ctrl[3]=s;c.gte_ctrl[4]=k;
+    c.gte_ctrl[5]=c.gte_ctrl[6]=c.gte_ctrl[7]=0;c.gte_ctrl[27]=uint32_t(-30720);c.gte_ctrl[29]=0x155;c.gte_ctrl[30]=0x100;
+}
+static unsigned cells_drawn=0,cells_halved=0;
+static int64_t corner_x=0,corner_z=0;
+static CPUState outside_cell;
+static void check_cell(CPUState* c,uint32_t pc){
+    check(pc==0x800288E0,"far cell runs the game's own drawer");++cells_drawn;
+    const int64_t half=c->gte_ctrl[30]==0x200?2:1;cells_halved+=half==2;
+    for(unsigned i=0;i<4;++i){
+        const int64_t right=int64_t(c->gpr[4])*256+int32_t(rd(0x1F800084))+(i&1?1024:0);
+        const int64_t ahead=int64_t(c->gpr[5])*256+int32_t(rd(0x1F80008C))+(i&2?1024:0);
+        check(right>=-32768 && right<=32767 && ahead>=-32768 && ahead<=32767,"far cell vertices fit 16 bits");
+        const Seen now=project(*c,{right,0,ahead});
+        const Seen want=project(outside_cell,{corner_x+(i&1?1024:0),0,corner_z+(i&2?1024:0)});
+        check(now.fits,"far cell stays inside the GTE's range");
+        check(std::abs(now.x-want.x)<0.25,"far cell keeps its place on screen");
+        check(std::abs(now.depth*half-want.depth)<=8,"far cell keeps its depth");
+    }
+    check(rd(0x1F800098)==(half==2?0x00800040u:0x01000080u),"detail depths follow the scale");
+    check(int32_t(c->gte_ctrl[27])==(half==2?-15360:-30720),"fog follows the scale");
+}
+static void test_distance(){
+    display_width=320;
+    CPUState c{};c.gpr[28]=GP;c.gpr[31]=0x80010000;
+    const auto start=[&](const char* view,const char* distance){
+        option=view;distance_option=distance;activate();wr(GP+0xEDC,320);entry(&c,0x8001C134);
+    };
+    const auto at=[&](uint32_t pc,unsigned number,uint32_t value){c.gpr[number]=value;instruction(&c,pc);return c.gpr[number];};
+    start("21:9","Original");vblank();
+    check(at(0x8001C190,2,80)==80 && at(0x8001C198,2,40)==40,"Original keeps terrain and fog");
+    c.gpr[17]=0x80050000;wr(0x80050058,0x8000);wr(0x80050068,0);c.gpr[3]=70<<16;
+    check(at(0x8002DA40,2,0x3FFFFF)==0x3FFFFF && at(0x8002DBB8,2,1)==1,"Original keeps object distances");
+    start("21:9","Far");vblank();
+    check(at(0x8001C190,2,80)==FarReach && at(0x8001C198,2,40)==FarReach/2,"terrain and fog end farther away");
+    wr(GP+0xDB4,FarReach);
+    for(int cells:{10,64,70,119}){c.gpr[3]=cells<<16;check(int32_t(at(0x8002DA40,2,0x3FFFFF))>=(cells<<16),"object drawn up to the end of the terrain");}
+    c.gpr[3]=121<<16;check(int32_t(at(0x8002DA40,2,0x3FFFFF))<(121<<16),"nothing stands past the end of the terrain");
+    wr(0x80050058,20<<16);check(int32_t(at(0x8002DA40,2,0x3FFFFF))+(20<<16)<=SortEnd<<16,"a large object stays inside the sorting table");
+    check(at(0x8002DBB8,2,1)==0,"an object with no simple model keeps its full one");
+    wr(0x80050068,0x80060000);check(at(0x8002DBB8,2,1)==1,"a simple model is still used where there is one");
+    wr(0x80050018,1<<16);
+    check(at(0x80050B98,2,100<<16)==0 && at(0x80050B98,2,121<<16)==121<<16,"roads end with the terrain");
+    c.gpr[16]=0x80050100;wr(0x80050118,0x80050200);wr(0x80050218,1<<16);
+    check(at(0x80050824,2,0x1FFFFF)==(FarReach<<16)-1,"road junctions end with the terrain");
+    for(int i=0;i<13;++i)vblank();
+    check(at(0x8001C190,2,80)==80,"menus keep their view");
+    // Everything that decides what is drawn comes back with guest memory.
+    entry(&c,0x8001C134);vblank();static auto saved=memory;
+    for(int i=0;i<40;++i)vblank();
+    check(!world(),"scene ends");memory=saved;
+    for(int i=0;i<11;++i){vblank();check(world(),"a restored battle repeats the same frames");}
+    vblank();vblank();check(!world(),"and ends on the same frame");
+
+    // Terrain: every cell the widest view can ask for, all around the camera.
+    start("32:9","Far");wr(GP+0xDB4,FarReach);wr(GP+0x20,0);wr(0x1F800088,0);wr(0x1F800098,0x01000080);
+    for(unsigned i=0;i<1024;++i)wr(0x800B93F0+0x80+4*i,0x80600000); // flat ground at height 0
+    dispatched=check_cell;unsigned asked=0,kept=0;
+    for(int degrees=0;degrees<360;degrees+=15){
+        turn_camera(c,degrees);outside_cell=c;
+        for(int cx=-240;cx<240;cx+=12)for(int cz=-240;cz<240;cz+=12){
+            corner_x=cx*256+77;corner_z=cz*256-33;
+            const Seen middle=project(c,{corner_x+512,0,corner_z+512});
+            if(middle.depth<1024 || std::abs(middle.x)>427)continue;
+            ++asked;c.gpr[4]=uint32_t(1000+cx);c.gpr[5]=uint32_t(1000+cz);c.gpr[6]=Pool;c.gpr[2]=0;c.pc=0;
+            wr(0x1F800084,uint32_t(77-1000*256));wr(0x1F80008C,uint32_t(-33-1000*256));
+            const auto before=c;const auto drawn=cells_drawn;entry(&c,0x800288E0);
+            check(!std::memcmp(before.gte_ctrl,c.gte_ctrl,sizeof(c.gte_ctrl)) && rd(0x1F800098)==0x01000080 &&
+                rd(0x1F800084)==uint32_t(77-1000*256),"camera restored after a far cell");
+            if(cells_drawn!=drawn){++kept;continue;}
+            if(c.pc){check(c.gpr[2]==Pool && middle.depth>(FarReach-4)*256,"only cells past the fog are dropped");continue;}
+            for(unsigned i=0;i<4;++i)check(project(c,{corner_x+(i&1?1024:0),0,corner_z+(i&2?1024:0)}).fits,"a cell left to the game fits the GTE");
+        }
+    }
+    check(asked>5000 && kept>1000 && cells_halved>500,"wide and long views were exercised");
+
+    // Rows: every cell is drawn once, and what the original showed is left to the game.
+    static bool seen[512];static unsigned twice;twice=0;
+    dispatched=[](CPUState* r,uint32_t pc){
+        check(pc==0x8001BE68 && r->gpr[6]>=880,"free part of a ground row");
+        for(auto x=r->gpr[4];x<r->gpr[5];x+=4){auto& s=seen[x/4];twice+=s;s=true;}
+    };
+    unsigned charged=0,all=0;
+    for(const char* wide:{"16:9","32:9"})for(int degrees=0;degrees<360;degrees+=15){
+        start(wide,"Far");wr(GP+0xDB4,FarReach);turn_camera(c,degrees);
+        for(int cz=-120;cz<=120;cz+=12){
+            std::fill(std::begin(seen),std::end(seen),false);const int left=900,right=1100;
+            c.gpr[4]=left;c.gpr[5]=right;c.gpr[6]=uint32_t(1000+cz);entry(&c,0x8001BE68);
+            all+=(right-left)/4+8;charged+=(c.gpr[5]-c.gpr[4])/4;
+            for(auto x=c.gpr[4];x<c.gpr[5];x+=4){auto& s=seen[x/4];twice+=s;s=true;}
+            for(int x=left-16;x<right+16;x+=4){
+                check(seen[x/4],"no gap in a ground row");
+                const Seen m=project(c,{int64_t(x-1000)*256+77+512,0,int64_t(cz)*256-33+512});
+                if(m.depth>0 && m.depth<79*256 && std::abs(m.x)<=160+cull_margin)check(unsigned(x)>=c.gpr[4] && unsigned(x)<c.gpr[5],"the original distance keeps its game time");
+            }
+        }
+    }
+    check(!twice && charged*2<all,"no ground cell is drawn twice, and most far ones are free");
+    start("21:9","Original");free_calls=0;c.gpr[4]=900;c.gpr[5]=1100;c.gpr[6]=1000;entry(&c,0x8001BE68);
+    check(!free_calls && c.gpr[4]==884 && c.gpr[5]==1116,"Original leaves the rows to the game");
+    start("32:9","Far");wr(GP+0xDB4,FarReach);
+    dispatched=nullptr;
+
+    // Models of every scale the game uses, out to the corner of the widest view.
+    turn_camera(c,0);c.gpr[5]=0x80050300;c.gpr[16]=0x80050400;wr(0x80050418,0x10000);
+    for(int scale:{7,8,9,10,12})for(int cells:{20,40,64,90,119})for(int x:{-420,-130,0,130,420}){
+        turn_camera(c,0);const auto before=c;
+        const int64_t z=int64_t(cells)<<16,side=z*x/256;
+        wr(0x80050314,uint32_t(side));wr(0x80050318,0);wr(0x8005031C,uint32_t(z));
+        c.gpr[11]=16-scale;c.gpr[20]=scale-7;instruction(&c,0x80022124);
+        const int steps=int(c.gpr[11])-(16-scale);
+        check(int(c.gpr[20])==scale-7-steps && int32_t(c.gpr[20])>=0,"sorting depth follows the scale");
+        check(int16_t(c.gte_ctrl[0])==4096>>steps && int16_t(c.gte_ctrl[4])==4096>>steps,"rotation follows the scale");
+        if(cells<24)check(steps==0 && !std::memcmp(before.gte_ctrl,c.gte_ctrl,sizeof(c.gte_ctrl)),"near models stay as they are");
+        else if(scale>7 || std::abs(x)<420)check((std::abs(side)>>c.gpr[11])<=32767 && (z>>c.gpr[11])<=65535,"far model fits the GTE");
+    }
+    // Models and roads past the original distances take no game time.
+    static unsigned drawn;drawn=0;dispatched=[](CPUState*,uint32_t){++drawn;};free_calls=0;c.gpr[29]=0x801F0000;
+    wr(0x8005031C,63<<16);c.gpr[5]=0x80050300;entry(&c,0x80021F70);check(!free_calls && !drawn,"a model in the original range is left to the game");
+    wr(0x8005031C,65<<16);c.pc=0;entry(&c,0x80021F70);check(free_calls==1 && drawn==1 && c.pc==c.gpr[31],"a far model is drawn once, free");
+    c.gpr[17]=0x80050500;wr(0x80050518,4<<16);c.gpr[4]=c.gpr[3]=0;
+    c.gpr[2]=31*256;instruction(&c,0x80050BC8);entry(&c,0x8004F804);check(free_calls==1,"a near road is left to the game");instruction(&c,0x80050BDC);
+    c.gpr[2]=33*256;instruction(&c,0x80050BC8);entry(&c,0x8004F804);check(free_calls==2 && drawn==2,"a far road is drawn once, free");instruction(&c,0x80050BDC);
+    dispatched=nullptr;
+    // A road far aside is halved for its own strip only.
+    turn_camera(c,0);c.gpr[17]=0x80050500;wr(0x80050518,4<<16);
+    const auto camera=c;c.gpr[4]=40000;c.gpr[3]=uint32_t(-200);c.gpr[2]=100*256;instruction(&c,0x80050BC8);
+    check(c.gpr[4]==20000 && int32_t(c.gpr[3])==-100 && c.gpr[2]==50*256 && c.gte_ctrl[30]==0x200,"far road fits the GTE");
+    check(at(0x8004FC80,9,1000)==2000,"far road keeps its sorting slot");
+    instruction(&c,0x80050BDC);
+    check(!std::memcmp(camera.gte_ctrl,c.gte_ctrl,sizeof(c.gte_ctrl)) && at(0x8004FC80,9,1000)==1000,"next road starts from the camera again");
+    c.gpr[4]=3000;c.gpr[3]=0;instruction(&c,0x80050BC8);check(c.gpr[4]==3000 && !rd(scene+RoadHalved),"near road stays as it is");
+
+    // Ground outline: corners 68,000 units apart overflow the original 32 bits.
+    c.gpr[7]=0x80050600;c.gpr[6]=0x80050610;c.gpr[12]=uint32_t(-8);c.gpr[11]=0x2FF8;
+    wr(0x80050600,uint32_t(-34000));wr(0x80050604,uint32_t(-40000));wr(0x80050608,0);
+    wr(0x80050610,34000);wr(0x80050614,40000);wr(0x80050618,60000);
+    for(const auto pc:{0x8001C414u,0x8001C450u,0x8001C4C8u,0x8001C504u}){
+        const int64_t by=80000,span=pc==0x8001C414||pc==0x8001C4C8?68000:60000,up=(pc<0x8001C4C8?-8:0x2FF8)+40000;
+        c.gpr[3]=uint32_t(span*up);c.gpr[2]=uint32_t(by);instruction(&c,pc);
+        check(int32_t(c.gpr[3])/int32_t(c.gpr[2])==span*up/by,"outline edge cut in 64 bits");
+    }
+    c.gpr[18]=1;wr(0x80050608,60000);c.gpr[20]=uint32_t(-8000);c.gpr[3]=50000;c.gpr[4]=61000;c.gpr[2]=uint32_t(68000ll*50000);
+    instruction(&c,0x8001C050);check(int32_t(c.gpr[2])/int32_t(c.gpr[4])==68000ll*50000/61000,"left row end in 64 bits");
+    c.gpr[19]=0x80050608;c.gpr[21]=uint32_t(-8000);c.gpr[17]=50000;c.gpr[9]=0;c.gpr[2]=61000;c.gpr[3]=uint32_t(68000ll*50000);
+    instruction(&c,0x8001C078);check(int32_t(c.gpr[3])/int32_t(c.gpr[2])==68000ll*50000/61000,"right row end in 64 bits");
+    c.gpr[3]=68000;c.gpr[10]=50000;c.gpr[19]=0;c.gpr[2]=10;c.gpr[8]=10;c.gpr[4]=uint32_t(68000ll*50000);c.gpr[16]=100;
+    instruction(&c,0x8001C620);check(int32_t(c.gpr[4]-c.gpr[16])>0,"corner order in 64 bits");
+    c.gpr[3]=5;c.gpr[10]=7;c.gpr[19]=0;c.gpr[2]=1;c.gpr[8]=1;c.gpr[4]=35;c.gpr[16]=1;
+    instruction(&c,0x8001C620);check(c.gpr[4]==35 && c.gpr[16]==1,"small outlines keep the original arithmetic");
+
+    // Objects more than 128 cells away along one axis wrapped in the plane test.
+    for(unsigned i=0;i<12;i+=4)wr(GP+0xF3C+i,0);
+    for(unsigned i=0;i<20;i+=4)wr(GP+0xFD8+i,0);
+    wr(GP+0xFD8,uint16_t(-4096)); // one plane: everything to the right is inside
+    c.gpr[4]=0x80050700;wr(0x80050700,200<<16);wr(0x80050704,0);wr(0x80050708,0);c.gpr[5]=1<<16;
+    entry(&c,0x8002E22C);check(at(0x8002E2E0,3,0)==1,"far object inside the view is drawn");
+    wr(0x80050700,uint32_t(-200*65536));c.gpr[4]=0x80050700;c.gpr[5]=1<<16;
+    entry(&c,0x8002E22C);check(at(0x8002E2E0,3,1)==0,"far object outside the view is not");
+
+    // A match without the Widescreen mod must not inherit this player's last choice.
+    reset();check(!enabled && reach==OriginalReach && !scene,"session reset forgets view and distance");
+    check(start_scene() && !extended(),"such a match has the original distances");
+    option="Fit";distance_option="Original";
 }
 int main(){
     activate();check(aspect_n==16&&adaptive_n==32,"Fit is capped at 32:9");
@@ -293,4 +491,5 @@ int main(){
     enabled=true;display_width=640;c.gpr[2]=0x80074A68;c.gpr[3]=0x80094A68;
     instruction(&c,0x80014BBC);instruction(&c,0x80014BD8);
     check(c.gpr[2]==0x80074A68&&c.gpr[3]==0x80094A68,"menus retain native packet arenas");
+    test_distance();
 }

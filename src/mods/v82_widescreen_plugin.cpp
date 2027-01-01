@@ -10,6 +10,7 @@
 #include <cstring>
 #include <cstdint>
 #include <iterator>
+#include <string>
 
 namespace {
 constexpr const char* Plugin="v82.widescreen";
@@ -17,9 +18,27 @@ constexpr uint32_t GP=0x8006A7F0, Pool=0x80200000, PoolBytes=0x80000;
 // 80200000..802FFFFF is reserved for the two packet arenas. Combined content
 // metadata begins at80300000; its heap begins at80400000. Both features opt in
 // to8MiB RAM, and ordinary retail code cannot allocate into this reservation.
-uint32_t vblanks=0,last_world=0,sky_slot=0,sky_head=0,hud_slot=0,hud_head=0;
+uint32_t sky_slot=0,sky_head=0,hud_slot=0,hud_head=0;
 uint32_t hud_mode=0;
-bool enabled=false,world_seen=false;
+bool enabled=false;
+// What a picture needs from one hook to the next, as words in guest memory: a
+// loaded state, a rewind and a netplay rollback then bring it back with
+// everything else, also in the middle of a picture.
+uint32_t scene=0;
+enum SceneWord:uint32_t{
+    Clock=0,     // VBlanks so far
+    Drawn=4,     // the count at the last terrain draw, plus one
+    ObjectSeen=8,// exact plane test of the object being tested: 0 none, 1 outside, 2 inside
+    RoadFree=12, // the road strip being drawn lies past the original distance
+    RoadHalved=16,
+    RoadView=20, // eleven words: the camera to put back after a halved road strip
+    SceneBytes=64
+};
+// Draw distance in cells of 0x10000 world units. The original ends terrain and
+// fog at 80, objects at 64 and roads at 32.
+constexpr int OriginalReach=80,OriginalObjects=64,OriginalRoads=32,FarReach=120;
+int reach=OriginalReach;
+bool extended(){return reach>OriginalReach;}
 int cull_margin=0;
 uint32_t water_base_start=0;
 int water_base_margin=0;
@@ -44,16 +63,7 @@ void finish_water_base(uint32_t end){
     }
     psx_mod_counter_add("v82.ws.water_base_packets",(end-start)/28);
 }
-// Counters observe the native walker and plane test without changing results.
-int64_t object_planes[3]={};
-int32_t object_radius=0;
-bool object_sample=false;
 bool outside_s32(int64_t v){return v<INT32_MIN || v>INT32_MAX;}
-void compare_terrain_product(CPUState* c){
-    const int64_t product=int64_t(int32_t(c->gpr[3]))*int32_t(c->gpr[2]);
-    psx_mod_counter_add("v82.ws.edge_products",1);
-    if(outside_s32(product))psx_mod_counter_add("v82.ws.edge_product_overflow",1);
-}
 
 uint32_t rd(uint32_t p){return psx_mod_read_word(p);}
 void wr(uint32_t p,uint32_t v){psx_mod_write_word(p,v);}
@@ -67,8 +77,16 @@ int margin(){
     if(viewport_width()==160){const int w=gpu_ws_netplay_local_viewport_width();return w>160?(w-160)/2:0;}
     return cull_margin;
 }
-int world(){return world_seen && vblanks-last_world<=12;}
-void vblank(){++vblanks;}
+int world(){
+    if(!scene)return 0;
+    const uint32_t drawn=rd(scene+Drawn);
+    return drawn && rd(scene+Clock)-(drawn-1)<=12;
+}
+// The original 128 KiB per frame holds neither the wide nor the long view.
+bool big_arena(){return world() && psx_mod_display_width()==320 && (battle_view() || extended());}
+void vblank(){
+    if(scene)wr(scene+Clock,rd(scene+Clock)+1);
+}
 bool ram(uint32_t p){return (p&3)==0 && (p&0x1FFFFFFF)<0x800000;}
 int command_words(uint8_t op){
     if(op>=0x20 && op<=0x3F){int n=(op&8)?4:3;return 1+n+((op&4)?n:0)+((op&16)?n-1:0);}
@@ -180,12 +198,14 @@ constexpr Site instructions[]={
 
     {0x8001C250,0x00021FC2}, // terrain width was loaded into v0
     {0x8001C304,0x2A220004}, // corner transformed; repair signed-halfword overflow
-    {0x8001C400,0x00620018}, // observe lower-height edge interpolation
-    {0x8001C43C,0x00620018},
-    {0x8001C4B4,0x00620018}, // observe upper-height edge interpolation
-    {0x8001C4F0,0x00620018},
-    {0x8001C620,0x00901023}, // observe angular-sort determinant
-    {0x8001C76C,0x0083102A}, // observe convex-hull product comparison
+    {0x8001C414,0x0062001A}, // ground outline: edge cut at the lowest height
+    {0x8001C450,0x0062001A},
+    {0x8001C4C8,0x0062001A}, // edge cut at the greatest height
+    {0x8001C504,0x0062001A},
+    {0x8001C620,0x00901023}, // angular-sort determinant
+    {0x8001C76C,0x0083102A}, // convex-hull product comparison
+    {0x8001C050,0x0044001A}, // ground row: left and right end on the outline
+    {0x8001C078,0x0062001A},
     {0x8002E2E0,0x03E00008}, // native whole-object visibility result
     {0x8002E024,0x00031823}, // object width was loaded into v1
     {0x80029320,0x1D000006}, // terrain left screen test; coordinate copies only
@@ -195,6 +215,20 @@ constexpr Site instructions[]={
     {0x80014BBC,0xAF820610}, // new packet cursor
     {0x80014BD8,0xAF830CDC}, // new packet limit
     {0x8001CE14,0x03E00008}, // finished sky packets
+
+    {0x8004FC80,0x28820140}, // road strip right bound: the original tests a fixed 320
+    {0x8004FC98,0x046000D1}, // road strip left bound
+    {0x800503DC,0x28820140}, // the same two bounds in the untextured-edge road drawer
+    {0x800503F4,0x046000A3},
+    {0x8001C190,0xA7820DB4}, // terrain and fog end, in cells, one or two players
+    {0x8001C198,0xA7820DB6}, // fog start
+    {0x8002DA40,0x0043102A}, // map object farther than 64 cells
+    {0x8002DBB8,0x10400009}, // map object past its own full-model distance
+    {0x80050B98,0x0262102A}, // road farther than 32 cells
+    {0x80050BC8,0x48C42800}, // road position, about to be loaded into the GTE
+    {0x80050BDC,0x02408821}, // road strip finished or skipped
+    {0x80050824,0x0043102A}, // road junction farther than 32 cells
+    {0x80022124,0x01684007}, // model position, before the shift to the model's own scale
 };
 // Four native subdivision emitters, each with a 3D and a screen-space walker.
 // Their root objects already passed the widened frustum. The walkers must also
@@ -286,17 +320,266 @@ void render_water_grids(CPUState* c){
     water_grid={};c->gpr[29]=sp;c->gpr[31]=ra;
     psx_mod_finish_function(c);
 }
+// The GTE keeps a point's sideways distance in 16 bits: 128 cells for terrain
+// and roads, half of that per scale step for models. Farther points slide
+// towards the middle. Halving rotation and translation projects to the same
+// pixel and doubles the range. Halve the fog slope and double the sorting
+// factors with them, because both work on the halved depth.
+struct GteView{uint32_t rotation[8],fog,sort3,sort4;};
+GteView gte_view(const CPUState* c){
+    GteView v;std::copy_n(c->gte_ctrl,8,v.rotation);
+    v.fog=c->gte_ctrl[27];v.sort3=c->gte_ctrl[29];v.sort4=c->gte_ctrl[30];return v;
+}
+void set_gte_view(CPUState* c,const GteView& v){
+    std::copy_n(v.rotation,8,c->gte_ctrl);
+    c->gte_ctrl[27]=v.fog;c->gte_ctrl[29]=v.sort3;c->gte_ctrl[30]=v.sort4;
+}
+void halve_rotation(CPUState* c){
+    for(unsigned i=0;i<4;++i){
+        const auto r=c->gte_ctrl[i];
+        c->gte_ctrl[i]=uint16_t(int16_t(r)>>1)|(uint32_t(uint16_t(int16_t(r>>16)>>1))<<16);
+    }
+    c->gte_ctrl[4]=uint32_t(int32_t(int16_t(c->gte_ctrl[4]))>>1);
+}
+void halve_view(CPUState* c){
+    halve_rotation(c);
+    for(unsigned i=5;i<8;++i)c->gte_ctrl[i]=uint32_t(int32_t(c->gte_ctrl[i])>>1);
+    c->gte_ctrl[27]=uint32_t(int32_t(int16_t(c->gte_ctrl[27]))>>1);
+    c->gte_ctrl[29]=uint32_t(int32_t(int16_t(c->gte_ctrl[29]))*2);
+    c->gte_ctrl[30]=uint32_t(int32_t(int16_t(c->gte_ctrl[30]))*2);
+}
+// The game sorts by depth in 32 steps per cell, from the 64th of 4096 slots.
+// A packet past slot 4095 lands outside the table.
+constexpr int SortEnd=126;
+// Terrain height where four cells meet, in the units of the camera transform.
+int terrain_height(uint32_t x,uint32_t z){
+    const auto block=rd(0x800B93F0+0x80+4*((x>>6)*32+(z>>6)));
+    return (psx_mod_read_half(block+2*((x&63)*64+(z&63)))&0x7FF)<<3;
+}
+bool drawing_far=false;
+// What the original would not have drawn takes no game time, so the longer
+// view does not lower the frame rate. Finishes the function being entered.
+void draw_free(CPUState* c,uint32_t pc){
+    c->gpr[2]=psx_mod_call_guest_uncharged(c,pc,c->gpr[31],c->gpr[4],c->gpr[5],c->gpr[6],c->gpr[7],0,nullptr);
+    psx_mod_finish_function(c);
+}
+// Terrain vertices are 16-bit offsets from the camera, which reach 127 cells.
+// Draw a cell beyond that from an origin moved 128 cells towards it: the offset
+// goes to the GTE's 32-bit translation instead, which gives the same picture.
+// Returns true when the cell is finished.
+bool draw_far_cell(CPUState* c,int64_t cell_x,int64_t cell_z){
+    const auto near_by=[](int64_t v){return v>=-16384 && v<=16384-1024;};
+    if(near_by(cell_x) && near_by(cell_z))return false;
+    const int base_y=int16_t(rd(0x1F800088));
+    int64_t nearest=INT64_MAX,farthest=INT64_MIN,side=0;
+    for(unsigned i=0;i<4;++i){
+        const int64_t v[3]={cell_x+(i&1?1024:0),int16_t(terrain_height(c->gpr[4]+(i&1?4:0),c->gpr[5]+(i&2?4:0))+base_y),
+            cell_z+(i&2?1024:0)};
+        int64_t p[3];
+        for(unsigned row=0;row<3;++row){
+            p[row]=int64_t(int32_t(c->gte_ctrl[5+row]))*4096;
+            for(unsigned col=0;col<3;++col){const auto n=row*3+col;p[row]+=int16_t(c->gte_ctrl[n/2]>>(16*(n&1)))*v[col];}
+            p[row]>>=12;
+        }
+        nearest=std::min(nearest,p[2]);farthest=std::max(farthest,p[2]);
+        side=std::max({side,p[0]<0?-p[0]:p[0],p[1]<0?-p[1]:p[1]});
+    }
+    // The row padding also asks for cells wholly past the end of the fog.
+    if(extended() && (nearest>=int64_t(rd(GP+0xDB4)&0xFFFF)*256 || farthest>=SortEnd*256)){
+        c->gpr[2]=c->gpr[6];psx_mod_counter_add("v82.dd.cells_past_end",1);
+        psx_mod_finish_function(c);return true;
+    }
+    const auto shift=[](int64_t v){return v<-32768?-32768:v+1024>32767?32768:0;};
+    const int32_t sx=shift(cell_x),sz=shift(cell_z);
+    const bool halve=side>32767;
+    if(!sx && !sz && !halve)return false;
+    const uint32_t x=rd(0x1F800084),z=rd(0x1F80008C),detail=rd(0x1F800098);
+    const auto view=gte_view(c);
+    for(unsigned row=0;row<3;++row){
+        const auto matrix=[&](unsigned i){return int32_t(int16_t(c->gte_ctrl[i/2]>>(16*(i&1))));};
+        c->gte_ctrl[5+row]+=uint32_t(matrix(row*3)*(sx/4096)+matrix(row*3+2)*(sz/4096));
+    }
+    wr(0x1F800084,x-uint32_t(sx));wr(0x1F80008C,z-uint32_t(sz));
+    if(halve){halve_view(c);wr(0x1F800098,(detail>>1)&0x7FFF7FFF);} // both detail depths
+    drawing_far=true;
+    c->gpr[2]=psx_mod_call_guest(c,0x800288E0,c->gpr[31],c->gpr[4],c->gpr[5],c->gpr[6],c->gpr[7]);
+    drawing_far=false;
+    wr(0x1F800084,x);wr(0x1F80008C,z);wr(0x1F800098,detail);set_gte_view(c,view);
+    psx_mod_counter_add(halve?"v82.dd.cells_halved":"v82.dd.cells_moved",1);
+    psx_mod_finish_function(c);return true;
+}
+// A row of ground runs from its left cell up to its right end, four units a
+// cell. Draw both ends that lie past the original distance or outside the picture
+// free. The game then draws what is left between them.
+bool drawing_row=false;
+void draw_row_ends(CPUState* c){
+    const int first=int32_t(c->gpr[4]),last=int32_t(c->gpr[5]),row=int32_t(c->gpr[6]);
+    if(first>=last)return;
+    const int base_y=int16_t(rd(0x1F800088)),half=viewport_width()/2+margin();
+    const int64_t z=int64_t(row)*256+int32_t(rd(0x1F80008C))+512;
+    const auto view=[&](unsigned axis,int x,int64_t y){
+        int64_t sum=int64_t(int32_t(c->gte_ctrl[5+axis]))*4096;
+        const int64_t v[3]={int64_t(x)*256+int32_t(rd(0x1F800084))+512,y,z};
+        for(unsigned i=0;i<3;++i){const auto n=axis*3+i;sum+=int16_t(c->gte_ctrl[n/2]>>(16*(n&1)))*v[i];}
+        return sum>>12;
+    };
+    int from=last,to=last;
+    for(int x=first;x<last;x+=4){
+        const int64_t y=int16_t(terrain_height(uint32_t(x),uint32_t(row))+base_y),depth=view(2,x,y),side=view(0,x,y);
+        // Allow one cell, which is 1024 wide.
+        if(depth>=OriginalReach*256 || (side<0?-side:side)>std::max<int64_t>(depth,0)*half/256+1024)continue;
+        if(from==last)from=x;
+        to=std::min(last,x+4);
+    }
+    const auto free=[&](int a,int b){
+        if(a<b)psx_mod_call_guest_uncharged(c,0x8001BE68,c->gpr[31],uint32_t(a),uint32_t(b),uint32_t(row),c->gpr[7],0,nullptr);
+    };
+    drawing_row=true;free(first,from);free(to,last);drawing_row=false;
+    psx_mod_counter_add("v82.dd.cells_free",uint32_t((last-first-(to-from)+3)/4));
+    c->gpr[4]=uint32_t(from);c->gpr[5]=uint32_t(to);
+}
+int64_t magnitude(uint32_t v){const int64_t n=int32_t(v);return n<0?-n:n;}
+void fit_model(CPUState* c){
+    // A model carries its own scale: the game shifts its position right by
+    // 16-scale and sorts by depth shifted right by scale-7. Take one more step
+    // from both, and half the rotation, until the far model fits.
+    const auto at=c->gpr[5];
+    const int64_t z=int32_t(rd(at+0x1C)),side=std::max(magnitude(rd(at+0x14)),magnitude(rd(at+0x18)));
+    if(z<0x180000)return; // Nearer, nothing this far aside is in any view.
+    const int64_t radius=int32_t(rd(c->gpr[16]+0x18));
+    const bool sorted=c->gpr[20]!=16;
+    for(;;){
+        const auto shift=c->gpr[11];
+        if(shift>=15 || (sorted && !c->gpr[20]))return;
+        if(((side+radius)>>shift)<=0x7FFF && ((z+radius)>>shift)<=0xFFFF)return;
+        halve_rotation(c);++c->gpr[11];if(sorted)--c->gpr[20];
+        psx_mod_counter_add("v82.dd.model_halved",1);
+    }
+}
+void fit_road(CPUState* c){
+    wr(scene+RoadFree,extended() && int32_t(c->gpr[2])>=OriginalRoads*256);
+    const int64_t side=std::max(magnitude(c->gpr[4]),magnitude(c->gpr[3]))+(int32_t(rd(c->gpr[17]+0x18))>>8);
+    if(int32_t(c->gpr[2])<0x1800 || side<=32767)return;
+    const auto view=gte_view(c);uint32_t words[sizeof(view)/4];std::memcpy(words,&view,sizeof(view));
+    static_assert(RoadView+sizeof(view)<=SceneBytes);
+    for(unsigned i=0;i<std::size(words);++i)wr(scene+RoadView+4*i,words[i]);
+    wr(scene+RoadHalved,1);halve_view(c);
+    for(unsigned i=2;i<=4;++i)c->gpr[i]=uint32_t(int32_t(c->gpr[i])>>1);
+    psx_mod_counter_add("v82.dd.road_halved",1);
+}
+void finish_road(CPUState* c){
+    wr(scene+RoadFree,0);
+    if(!rd(scene+RoadHalved))return;
+    GteView view;uint32_t words[sizeof(view)/4];
+    for(unsigned i=0;i<std::size(words);++i)words[i]=rd(scene+RoadView+4*i);
+    std::memcpy(&view,words,sizeof(view));set_gte_view(c,view);wr(scene+RoadHalved,0);
+}
+// Everything ends with the terrain, and before the sorting table does.
+int32_t draw_limit(uint32_t radius){
+    const int64_t end=int64_t(rd(GP+0xDB4)&0xFFFF)<<16,sort=(int64_t(SortEnd)<<16)-int32_t(radius);
+    return int32_t(std::max<int64_t>(0,std::min(end,sort)));
+}
+bool draw_distance(CPUState* c,uint32_t pc){
+    if(pc==0x80050BDC){if(scene)finish_road(c);return true;}
+    if(!world())return false;
+    if(pc==0x80022124){fit_model(c);return true;}
+    if(pc==0x80050BC8){fit_road(c);return true;}
+    if(!extended())return false;
+    if(pc==0x8001C190){c->gpr[2]=uint32_t(reach);return true;}
+    if(pc==0x8001C198){c->gpr[2]=uint32_t(reach/2);return true;}
+    if(pc==0x8002DA40){
+        const int32_t z=int32_t(c->gpr[3]),limit=draw_limit(rd(c->gpr[17]+0x58));
+        if(z>0x3FFFFF)psx_mod_counter_add(z<limit?"v82.dd.object_far":"v82.dd.object_past_end",1);
+        c->gpr[2]=uint32_t(std::max(limit-1,0x3FFFFF));return true;
+    }
+    if(pc==0x8002DBB8){
+        // Past this distance the game draws a simple model, or nothing at all
+        // where the object has none. Keep the full model in that case.
+        if(c->gpr[2] && !rd(c->gpr[17]+0x68)){c->gpr[2]=0;psx_mod_counter_add("v82.dd.object_kept",1);}
+        return true;
+    }
+    if(pc==0x80050B98){
+        const int32_t z=int32_t(c->gpr[2]);
+        if(z>0x1FFFFF && z<draw_limit(rd(c->gpr[17]+0x18))){c->gpr[2]=0;psx_mod_counter_add("v82.dd.road_far",1);}
+        return true;
+    }
+    if(pc==0x80050824){
+        c->gpr[2]=uint32_t(std::max(draw_limit(rd(rd(c->gpr[16]+0x18)+0x18))-1,0x1FFFFF));return true;
+    }
+    return false;
+}
+// The ground outline is worked out in 32 bits, which a wide or long view
+// overflows: whole rows of ground then go missing. Repeat those steps in 64
+// bits. Returns true when the address is one of them.
+bool exact_outline(CPUState* c,uint32_t pc){
+    const auto divide=[&](int64_t a,int64_t b,int64_t by,unsigned number,unsigned divisor){
+        if(!by || !outside_s32(a*b))return;
+        c->gpr[number]=uint32_t(a*b/by);c->gpr[divisor]=1;psx_mod_counter_add("v82.ws.outline_corrected",1);
+    };
+    const auto at=[&](uint32_t p){return int64_t(int32_t(rd(p)));};
+    if(pc==0x8001C414 || pc==0x8001C450 || pc==0x8001C4C8 || pc==0x8001C504){
+        const auto from=c->gpr[7],to=c->gpr[6],part=pc==0x8001C414 || pc==0x8001C4C8?0u:8u;
+        const int64_t height=int32_t(c->gpr[pc<0x8001C4C8?12:11]);
+        divide(at(to+part)-at(from+part),height-at(from+4),at(to+4)-at(from+4),3,2);return true;
+    }
+    if(pc==0x8001C050){
+        divide(at(c->gpr[7]+8*c->gpr[18])-int32_t(c->gpr[20]),int32_t(c->gpr[3]),int32_t(c->gpr[4]),2,4);return true;
+    }
+    if(pc==0x8001C078){
+        divide(at(c->gpr[19])-int32_t(c->gpr[21]),int64_t(int32_t(c->gpr[17]))-int32_t(c->gpr[9]),int32_t(c->gpr[2]),3,2);return true;
+    }
+    if(pc==0x8001C620){
+        const int64_t a=int64_t(int32_t(c->gpr[3]))*(int64_t(int32_t(c->gpr[10]))-int32_t(c->gpr[19]));
+        const int64_t b=int64_t(int32_t(c->gpr[2]))*int32_t(c->gpr[8]),turn=a-b;
+        if(outside_s32(turn) || outside_s32(a) || outside_s32(b)){ // Only its sign is used.
+            c->gpr[4]=turn<0?uint32_t(-1):turn>0;c->gpr[16]=0;psx_mod_counter_add("v82.ws.outline_corrected",1);
+        }
+        return true;
+    }
+    if(pc==0x8001C76C){
+        const int count=int32_t(c->gpr[7]);
+        if(count>=1 && count<16){
+            const auto last=c->gpr[9]+count*8,prev=last-8;
+            const int64_t a=(at(last)-at(prev))*(int64_t(int32_t(c->gpr[11]))-at(last+4));
+            const int64_t b=(at(last+4)-at(prev+4))*(int64_t(int32_t(c->gpr[10]))-at(last));
+            if(outside_s32(a) || outside_s32(b)){
+                c->gpr[4]=a<b?0u:1u;c->gpr[3]=a<b;psx_mod_counter_add("v82.ws.outline_corrected",1);
+            }
+        }
+        return true;
+    }
+    return false;
+}
 void instruction(CPUState* c,uint32_t pc){
     if(!renderer_enabled()||c->gpr[28]!=GP)return;
+    if(draw_distance(c,pc) || (world() && exact_outline(c,pc)))return;
     const auto m=margin();
+    const bool roads=pc==0x8004FC80 || pc==0x800503DC;
+    if(roads && scene && rd(scene+RoadHalved))c->gpr[9]*=2; // Sum of four depths; sets only the sorting slot.
     if(pc==0x80014B60){
         const auto b=rd(GP+0x20)&1,base=Pool+b*PoolBytes,cur=c->gpr[3];
         if(cur>=base&&cur<=base+PoolBytes)c->gpr[3]=0x80074A68+(b<<17)+(cur-base);
-    }else if(pc==0x80014BBC){if(world() && battle_view())c->gpr[2]=Pool+(rd(GP+0x20)&1)*PoolBytes;}
-    else if(pc==0x80014BD8){if(world() && battle_view())c->gpr[3]=Pool+((rd(GP+0x20)&1)+1)*PoolBytes;}
+    }else if(pc==0x80014BBC){if(big_arena())c->gpr[2]=Pool+(rd(GP+0x20)&1)*PoolBytes;}
+    else if(pc==0x80014BD8){if(big_arena())c->gpr[3]=Pool+((rd(GP+0x20)&1)+1)*PoolBytes;}
     else if(pc==0x8001CE14){if(m)tag_chain(sky_slot,sky_head,true);sky_slot=0;}
+    else if(pc==0x8002E2E0){
+        // The native test wraps positions more than 128 cells away.
+        const auto exact=scene?rd(scene+ObjectSeen):0;
+        if(!exact)return;
+        wr(scene+ObjectSeen,0);const bool seen=exact==2;
+        if((c->gpr[3]!=0)!=seen){c->gpr[3]=seen;psx_mod_counter_add("v82.ws.object_plane_corrected",1);}
+    }
     else if(m && battle_view()){
         if(widen_subdivision(c,pc,m))return;
+        // Both copies die at the test: a0 holds the strip's left end, v1 its right.
+        if(roads){
+            if(int32_t(c->gpr[4])>=320 && int32_t(c->gpr[4])<320+m)psx_mod_counter_add("v82.ws.road_reveal_right",1);
+            c->gpr[4]-=m;return;
+        }
+        if(pc==0x8004FC98 || pc==0x800503F4){
+            if(int32_t(c->gpr[3])<0 && int32_t(c->gpr[3])>=-m)psx_mod_counter_add("v82.ws.road_reveal_left",1);
+            c->gpr[3]+=m;return;
+        }
         if(pc==0x80015FB0 && world() && int(c->gpr[13])==viewport_width()){
             water_base_start=c->gpr[8];water_base_margin=m;c->gpr[13]+=2*m;
             psx_mod_counter_add("v82.ws.water_base_widened",1);return;
@@ -316,40 +599,7 @@ void instruction(CPUState* c,uint32_t pc){
         if(pc==0x80016FE8 && world()){c->gpr[5]+=m;return;}
         if(pc==0x80016FF4 && world()){c->gpr[2]=int32_t(c->gpr[5])<=viewport_width()+2*m;return;}
 
-        if(pc==0x8001C400 || pc==0x8001C43C || pc==0x8001C4B4 || pc==0x8001C4F0){
-            compare_terrain_product(c);
-        }else if(pc==0x8001C620){
-            const int64_t a=int64_t(int32_t(c->gpr[3]))*(int64_t(int32_t(c->gpr[10]))-int32_t(c->gpr[19]));
-            const int64_t b=int64_t(int32_t(c->gpr[2]))*int32_t(c->gpr[8]);
-            const int64_t det=a-b;
-            const int32_t native=int32_t(c->gpr[4]-c->gpr[16]);
-            psx_mod_counter_add("v82.ws.sort_samples",1);
-            if(outside_s32(a)||outside_s32(b)||outside_s32(det))psx_mod_counter_add("v82.ws.sort_overflow",1);
-            if((det<0)!=(native<0) || (det==0)!=(native==0))psx_mod_counter_add("v82.ws.sort_sign_disagree",1);
-        }else if(pc==0x8001C76C){
-            const int count=int32_t(c->gpr[7]);
-            if(count>=1 && count<16){
-                const auto last=c->gpr[9]+count*8,prev=last-8;
-                const int64_t dx=int64_t(int32_t(rd(last)))-int32_t(rd(prev));
-                const int64_t dy=int64_t(int32_t(rd(last+4)))-int32_t(rd(prev+4));
-                const int64_t a=dx*(int64_t(int32_t(c->gpr[11]))-int32_t(rd(last+4)));
-                const int64_t b=dy*(int64_t(int32_t(c->gpr[10]))-int32_t(rd(last)));
-                psx_mod_counter_add("v82.ws.hull_samples",1);
-                if(outside_s32(a)||outside_s32(b))psx_mod_counter_add("v82.ws.hull_overflow",1);
-                if((a<b)!=(int32_t(c->gpr[4])<int32_t(c->gpr[3])))psx_mod_counter_add("v82.ws.hull_sign_disagree",1);
-            }
-        }else if(pc==0x8002E2E0 && object_sample){
-            const bool native=c->gpr[3]!=0;
-            const bool precise=object_planes[0]<object_radius && object_planes[1]<object_radius && object_planes[2]<object_radius;
-            psx_mod_counter_add(native?"v82.ws.object_visible":"v82.ws.object_rejected",1);
-            if(native!=precise)psx_mod_counter_add("v82.ws.object_plane_disagree",1);
-            if(!native){
-                const int r=object_radius;
-                psx_mod_counter_add(int32_t(c->gte_data[9])>=r?"v82.ws.object_reject_plane0":
-                    int32_t(c->gte_data[10])>=r?"v82.ws.object_reject_plane1":"v82.ws.object_reject_plane2",1);
-            }
-            object_sample=false;
-        }else if(pc==0x8001C250 && c->gpr[2]==uint32_t(viewport_width())){c->gpr[2]+=2*m;psx_mod_counter_add("v82.ws.terrain_widened",1);}
+        if(pc==0x8001C250 && c->gpr[2]==uint32_t(viewport_width())){c->gpr[2]+=2*m;psx_mod_counter_add("v82.ws.terrain_widened",1);}
         else if(pc==0x8001C304){
             // The native corner at sp+D0 stores S4/S3 as signed halfwords.
             // At 32:9, range 80 and focal 256, X is 34160: truncation turns
@@ -394,62 +644,71 @@ constexpr Site functions[]={
     {0x80016664,0x27BDFF38},
     {0x8001C134,0x3C011F80},{0x8001BE68,0x27BDFFF0},{0x800288E0,0x23BDFFF0},
     {0x8002E22C,0x00A03021},
+    {0x80021F70,0x90990000},{0x8004F804,0x3C011F80}, // model and road strip
     {0x8001C910,0x27BDFFA8},{0x80037A00,0x27BDFFB8},{0x8003827C,0x27BDFFE8},
 };
 void entry(CPUState* c,uint32_t pc){
     if(!renderer_enabled()||c->gpr[28]!=GP)return;
     const auto guard=std::find_if(std::begin(functions),std::end(functions),[=](auto s){return s.pc==pc;});
     if(guard==std::end(functions)||rd(pc)!=guard->word)return;
-    if(pc==0x8001C134){world_seen=true;last_world=vblanks;}
-    const auto m=margin();
-    if(!m || !battle_view())return;
+    if(pc==0x8001C134 && scene)wr(scene+Drawn,rd(scene+Clock)+1);
+    if(drawing_far)return;
+    if(pc==0x80021F70 || pc==0x8004F804){
+        const bool free=pc==0x8004F804?scene && rd(scene+RoadFree):extended() && world() && int32_t(rd(c->gpr[5]+0x1C))>=OriginalObjects<<16;
+        if(free){drawing_far=true;draw_free(c,pc);drawing_far=false;psx_mod_counter_add(pc==0x8004F804?"v82.dd.roads_free":"v82.dd.models_free",1);}
+        return;
+    }
+    const bool wide=margin() && battle_view();
+    if(!wide && !(extended() && (pc==0x8002E22C || pc==0x8001C134 || pc==0x8001BE68 || pc==0x800288E0)))return;
     if(pc==0x80016664){if(world())render_water_grids(c);return;}
     if(pc==0x8002E22C){
-        const auto p=c->gpr[4];object_sample=false;
+        const auto p=c->gpr[4];
+        if(!scene)return;
+        wr(scene+ObjectSeen,0);
         if(!ram(p) || (p&0x1FFFFFFF)>0x7FFFF4)return;
         const int64_t v[]={
             (int64_t(int32_t(rd(p)))-int32_t(rd(GP+0xF3C)))>>8,
             (int64_t(int32_t(rd(p+4)))-int32_t(rd(GP+0xF40)))>>8,
             (int64_t(int32_t(rd(p+8)))-int32_t(rd(GP+0xF44)))>>8};
-        object_radius=int32_t(c->gpr[5])>>8;
+        bool seen=true;
         for(unsigned row=0;row<3;++row){
             int64_t sum=0;
             for(unsigned col=0;col<3;++col)sum+=int16_t(psx_mod_read_half(GP+0xFD8+(row*3+col)*2))*v[col];
-            object_planes[row]=sum>>12;
+            seen=seen && (sum>>12)<(int32_t(c->gpr[5])>>8);
         }
         if(v[0]<-32768 || v[0]>32767 || v[1]<-32768 || v[1]>32767 || v[2]<-32768 || v[2]>32767)
             psx_mod_counter_add("v82.ws.object_input_wrap",1);
-        object_sample=true;
+        wr(scene+ObjectSeen,seen?2:1);
     }else if(pc==0x8001C134){
         // The first gameplay frame follows a native menu/loading frame. Move
         // only subsequent allocations; any already-linked native packets stay
         // valid until submission. Movies and selectors also use 320px modes,
         // so display width alone is not a sufficient lifetime gate.
         const auto b=rd(GP+0x20)&1,native=0x80074A68+(b<<17),cur=rd(GP+0x610);
-        if(cur>=native && cur<native+0x20000){
+        if(big_arena() && cur>=native && cur<native+0x20000){
             wr(GP+0x610,Pool+b*PoolBytes+(cur-native));
             wr(GP+0xCDC,Pool+(b+1)*PoolBytes);
         }
     }else if(pc==0x8001BE68){
+        if(drawing_row)return;
         // Preserve the native grid's four-sample step and all four cell corners.
         const int first=int32_t(c->gpr[4]),last=int32_t(c->gpr[5]),row=int32_t(c->gpr[6]);
         psx_mod_counter_add("v82.ws.terrain_rows",1);
         if(last<=first)psx_mod_counter_add("v82.ws.terrain_empty_rows",1);
         if(last>first && row>=0 && row<2044){
             c->gpr[4]=uint32_t(std::max(0,first-16));c->gpr[5]=uint32_t(std::min(2044,last+16));
+            if(extended())draw_row_ends(c);
         }
     }else if(pc==0x800288E0){
         psx_mod_counter_add("v82.ws.terrain_cells",1);
         const int64_t cell_x=int64_t(c->gpr[4])*256+int32_t(rd(0x1F800084));
         const int64_t cell_z=int64_t(c->gpr[5])*256+int32_t(rd(0x1F80008C));
-        if(cell_x<-32768 || cell_x+1024>32767)psx_mod_counter_add("v82.ws.cell_x_wrap",1);
-        if(cell_z<-32768 || cell_z+1024>32767)psx_mod_counter_add("v82.ws.cell_z_wrap",1);
         // A single4x4 terrain cell can subdivide into bounded native packets.
         // Keep an8KiB reserve before the next cell; count any capacity shortfall.
-        const auto base=Pool+(rd(GP+0x20)&1)*PoolBytes,cur=c->gpr[6];
-        if(c->gpr[4]>=2044 || c->gpr[5]>=2044 || cur<base || cur>base+PoolBytes-8192){
+        const auto base=big_arena()?Pool+(rd(GP+0x20)&1)*PoolBytes:0x80074A68+((rd(GP+0x20)&1)<<17),cur=c->gpr[6];
+        if(c->gpr[4]>=2044 || c->gpr[5]>=2044 || cur<base || cur>base+(big_arena()?PoolBytes:0x20000)-8192){
             c->gpr[2]=cur;psx_mod_finish_function(c);psx_mod_counter_add("v82.ws.terrain_budget_reject",1);
-        }
+        }else if(draw_far_cell(c,cell_x,cell_z))return;
     }else if(pc==0x8001C910){sky_slot=rd(GP+0xCE0)+0x3FFC;sky_head=rd(sky_slot)&0xFFFFFF;}
     else if(pc==0x80037A00){hud_slot=c->gpr[6];hud_head=rd(hud_slot)&0xFFFFFF;hud_mode=c->gpr[5];}
     else if(pc==0x8003827C){
@@ -466,25 +725,41 @@ void entry(CPUState* c,uint32_t pc){
         hud_slot=0;
     }
 }
+// Also runs for a plan without this mod, so nothing of an earlier session
+// reaches a match in which the other player never had it.
+void reset(){
+    enabled=false;reach=OriginalReach;scene=0;
+    sky_slot=hud_slot=hud_mode=0;water_base_start=0;water_base_margin=0;water_grid={};
+    drawing_far=drawing_row=false;
+}
+bool start_scene(){
+    if(!psx_mod_set_main_ram_8mb(1) || !(scene=psx_mod_alloc_guest_memory(SceneBytes,4)))return false;
+    psx_mod_set_world_scene_predicate(world);return true;
+}
 void activate(){
-    enabled=false;world_seen=false;vblanks=last_world=sky_slot=hud_slot=hud_mode=0;
-    water_base_start=0;water_base_margin=0;water_grid={};
-    if(!psx_mod_set_main_ram_8mb(1))return;
-    char view[16]="Fit";
-    if(!psx_mod_option_value("v82.enhancement.widescreen","widescreen","aspect",view,sizeof(view)))std::strcpy(view,"Fit");
-    const unsigned n=!std::strcmp(view,"32:9")?32:!std::strcmp(view,"21:9")?21:16;
-    cull_margin=!std::strcmp(view,"Fit")?267:(240*n/9-320+1)/2;
+    reset();
+    if(!start_scene())return;
+    const auto option=[](const char* id,const char* other){
+        char value[16]="";
+        return std::string(psx_mod_option_value("v82.enhancement.widescreen","widescreen",id,value,sizeof(value))?value:other);
+    };
+    const auto view=option("aspect","Fit");
+    const unsigned n=view=="32:9"?32:view=="21:9"?21:16;
+    cull_margin=view=="Fit"?267:(240*n/9-320+1)/2;
     psx_mod_set_fixed_display_aspect(n,9);
-    if(!std::strcmp(view,"Fit"))psx_mod_set_adaptive_display_aspect(32,9);
-    enabled=true;psx_mod_set_world_scene_predicate(world);
+    if(view=="Fit")psx_mod_set_adaptive_display_aspect(32,9);
+    reach=option("distance","Far")=="Original"?OriginalReach:FarReach;
+    enabled=true;
 }
 PSX_MOD_CONSTRUCTOR(register_widescreen){
+    psx_mod_register_session_reset_plugin(Plugin,reset);
     psx_mod_register_activation_plugin(Plugin,activate);psx_mod_register_vblank_plugin(Plugin,vblank);
     for(const auto& s:instructions)psx_mod_register_instruction_plugin(Plugin,s.pc,s.word,instruction);
     for(const auto& s:functions)psx_mod_register_function_entry_plugin(Plugin,s.pc,entry);
     // The fixed netplay renderer must also work when offline widescreen is off.
+    // It then keeps the original distances: the option belongs to Widescreen.
     constexpr const char* net="v82.netplay-view";
-    psx_mod_register_activation_plugin(net,[]{psx_mod_set_main_ram_8mb(1);psx_mod_set_world_scene_predicate(world);});
+    psx_mod_register_activation_plugin(net,[]{if(!scene)start_scene();});
     psx_mod_register_vblank_plugin(net,[]{if(!enabled && psx_netplay_active())vblank();});
     for(const auto& s:instructions)psx_mod_register_instruction_plugin(net,s.pc,s.word,[](CPUState* c,uint32_t pc){if(!enabled && psx_netplay_active())instruction(c,pc);});
     for(const auto& s:functions)psx_mod_register_function_entry_plugin(net,s.pc,[](CPUState* c,uint32_t pc){if(!enabled && psx_netplay_active())entry(c,pc);});

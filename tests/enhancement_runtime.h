@@ -8,7 +8,7 @@
 #include <cstring>
 static std::array<uint8_t,0x800000> memory;
 static std::array<uint8_t,1024> scratchpad;
-static std::string option="Fit";
+static std::string option="Fit",distance_option="Original";
 static uint32_t display_width=320, aspect_n=0, adaptive_n=0;
 static int live_margin=0;
 static int netplay_active=0, netplay_wide_width=0;
@@ -25,10 +25,11 @@ void psx_mod_write_word(uint32_t p,uint32_t v){for(unsigned i=0;i<4;++i)psx_mod_
 void psx_mod_counter_add(const char*,uint32_t){}
 int psx_mod_finish_function(CPUState* c){c->pc=c->gpr[31];return 1;}
 int psx_mod_register_activation_plugin(const char*,PSXModActivationCallback){return 1;}
+int psx_mod_register_session_reset_plugin(const char*,PSXModActivationCallback){return 1;}
 int psx_mod_register_vblank_plugin(const char*,PSXModVBlankCallback){return 1;}
 int psx_mod_register_function_entry_plugin(const char*,uint32_t,PSXModFunctionEntryCallback){return 1;}
 int psx_mod_register_instruction_plugin(const char*,uint32_t,uint32_t,PSXModFunctionEntryCallback){return 1;}
-int psx_mod_option_value(const char*,const char*,const char*,char* p,uint32_t n){if(option.size()>=n)return 0;std::strcpy(p,option.c_str());return 1;}
+int psx_mod_option_value(const char*,const char*,const char* id,char* p,uint32_t n){const auto& v=std::strcmp(id,"distance")?option:distance_option;if(v.size()>=n)return 0;std::strcpy(p,v.c_str());return 1;}
 int psx_mod_set_main_ram_8mb(int){return 1;}
 int32_t psx_mod_widescreen_x_margin(){return live_margin;}
 uint32_t psx_mod_display_width(){return display_width;}

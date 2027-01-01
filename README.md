@@ -17,6 +17,9 @@ Bring your own USA PlayStation disc. No game data is included.
 - **Widescreen enabled by default.** Fit to Window follows your display; fixed
   16:9, 21:9 and 32:9 views are also available. Gameplay reveals more of the
   arena, while menus and movies keep their original layout.
+- **Longer draw distance by default.** Terrain, roads and arena objects stay
+  visible much farther away. **Mods → Widescreen → Draw Distance** can restore
+  the original distances.
 - **4x internal resolution by default**, with PGXP geometry correction and
   adjustable visual options in the launcher.
 - **Two-player rollback netplay**, with a separate full-screen camera for each
@@ -52,6 +55,7 @@ content/mod choices. Each player supplies and verifies their own media.
 
 1. Select **16:9** or **21:9** under **Mods → Widescreen → View** before starting.
    Netplay keeps that aspect for the match; Fit to Window uses 16:9 online.
+   Both players use the same Draw Distance.
 2. Open **Netplay** and host or join a room, or choose **LAN / Direct IP**.
 3. Start the match, then choose **2 Player** and the game mode you want.
 
